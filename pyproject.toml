@@ -1,0 +1,95 @@
+[project]
+name = "mllm_crl"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "reasoning-gym==0.1.24"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pre-commit>=4.3.0",
+    "ruff>=0.13.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+packages = [
+    "mllm_crl",
+]
+include = [
+    "mllm_crl/**/*.py",
+]
+
+[tool.ruff]
+# 启用自动修复
+fix = true
+# 行长度限制
+line-length = 79
+# 目标 Python 版本
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "F",    # pyflakes
+    "E",    # pycodestyle 错误
+    "W",    # pycodestyle 警告
+    "I",    # isort
+    "N",    # pep8-naming
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "PL",   # pylint
+    "RUF",  # ruff 特定规则
+    "C4",   # flake8-comprehensions
+    "T20",  # flake8-print
+    "TCH",  # flake8-type-checking
+    "ERA",  # eradicate
+    "FBT",  # flake8-boolean-trap
+    "DTZ",  # flake8-datetimez
+    "TID",  # flake8-tidy-imports
+    "ARG",  # flake8-unused-arguments
+    "PIE",  # flake8-pie
+    "LOG",  # flake8-logging-format
+]
+
+# 忽略特定规则
+ignore = [
+    "F401",  # 未使用的导入（在 __init__.py 中）
+    "F841",  # 未使用的变量
+    "PLR0913", # 函数参数不能超过5个
+    "T20",   # 不能使用print和pprint
+]
+
+# 排除特定目录
+exclude = [
+    ".git",
+    ".ruff_cache",
+    "build",
+    "__pycache__",
+    "*.pyc",
+]
+
+# 自动修复导入
+fixable = ["ALL"]
+unfixable = []
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]  # 允许在 __init__.py 中有未使用的导入
+"tests/*" = ["S101"]      # 允许在测试文件中使用 assert
+"mllm_crl/task/reasoning_gym/ray_ppo_trainer.py" = ["E501", "SIM118", "PLC0415", "PLR0915", "PLR0912"] # 在完成重构前尽量不检查trainer的风格
+
+[tool.ruff.lint.flake8-quotes]
+docstring-quotes = "double"
+inline-quotes = "single"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-unused-arguments]
+ignore-variadic-names = true
