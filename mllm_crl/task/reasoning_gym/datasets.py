@@ -82,7 +82,10 @@ class ReasoningGymDataset(Dataset):
         )
         row_dict["raw_prompt"] = chat
         row_dict["index"] = index
-        row_dict["reward_model"] = {"ground_truth": row_dict["answer"]}
+        row_dict["reward_model"] = {
+            "ground_truth": row_dict["answer"],
+            "style": "rule",
+        }
         return row_dict
 
     def update_experiment_difficulty(
