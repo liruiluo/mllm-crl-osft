@@ -4,6 +4,7 @@ from typing import Literal, Optional
 import numpy as np
 import reasoning_gym
 import reasoning_gym.utils
+import torch
 import verl.utils.torch_functional as verl_f
 from omegaconf import OmegaConf
 from reasoning_gym.coaching.curriculum_config import (
@@ -49,38 +50,23 @@ class ReasoningGymDataset(Dataset):
 
     def __getitem__(self, index):
         row_dict = self.data[index].copy()
-        q = row_dict["question"]
+        row_dict["data_source"] = "reasoning_gym"
 
+        q = row_dict["question"]
         chat = []
         if self.developer_prompt is not None:
             chat.append(
                 {"role": self.developer_role, "content": self.developer_prompt}
             )
         chat.append({"role": "user", "content": q})
-
-        prompt = self.tokenizer.apply_chat_template(
-            chat, tokenize=False, add_generation_prompt=True
-        )
-
-        input_ids, attention_mask = verl_f.tokenize_and_postprocess_data(
-            prompt=prompt,
-            tokenizer=self.tokenizer,
-            max_length=self.max_prompt_length,
-            pad_token_id=self.tokenizer.pad_token_id,
-            left_pad=True,
-            truncation=self.truncation,
-        )
-
-        position_ids = compute_position_id_with_mask(attention_mask)
-
-        row_dict["data_source"] = "reasoning_gym"
-        row_dict["input_ids"] = input_ids[0]
-        row_dict["attention_mask"] = attention_mask[0]
-        row_dict["position_ids"] = position_ids[0]
-        row_dict["raw_prompt_ids"] = self.tokenizer.encode(
-            prompt, add_special_tokens=False
-        )
         row_dict["raw_prompt"] = chat
+
+        row_dict["dummy_tensor"] = torch.tensor([0], dtype=torch.uint8)
+
+        # add index for each prompt
+        if "extra_info" not in row_dict or row_dict["extra_info"] is None:
+            row_dict["extra_info"] = {}
+
         row_dict["index"] = index
         row_dict["reward_model"] = {
             "ground_truth": row_dict["answer"],
@@ -157,7 +143,7 @@ def make_dataset(
 
 
 def prepare_datasets(
-    config, tokenizer
+    config, tokenizer, valid_ratio=0.1
 ) -> tuple[ReasoningGymDataset, ReasoningGymDataset]:
     """Prepare training and validation datasets."""
     dataset_size = config.reasoning_gym.dataset_size
@@ -199,7 +185,10 @@ def prepare_datasets(
             "composite", seed=1, size=dataset_size, datasets=dataset_specs
         )
         val_data_source = reasoning_gym.create_dataset(
-            "composite", seed=2, size=dataset_size, datasets=dataset_specs
+            "composite",
+            seed=2,
+            size=int(dataset_size * valid_ratio),
+            datasets=dataset_specs,
         )
     train_dataset = make_dataset(
         tokenizer,

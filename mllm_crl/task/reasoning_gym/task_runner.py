@@ -3,14 +3,15 @@ import socket
 from pprint import pprint
 
 from omegaconf import OmegaConf
-from verl.trainer.main_ppo import TaskRunner
+from verl.trainer.main_ppo import TaskRunner, create_rl_sampler
+from verl.trainer.ppo.ray_trainer import RayPPOTrainer
+from verl.trainer.ppo.reward import load_reward_manager
 from verl.trainer.ppo.utils import need_critic, need_reference_policy
-from verl.utils import hf_tokenizer
+from verl.utils import hf_processor, hf_tokenizer
 from verl.utils.config import validate_config
 from verl.utils.fs import copy_to_local
 
 from mllm_crl.task.reasoning_gym.datasets import prepare_datasets
-from mllm_crl.task.reasoning_gym.ray_ppo_trainer import RayPPOTrainer
 
 
 class ReasoningGymRunner(TaskRunner):
@@ -50,20 +51,42 @@ class ReasoningGymRunner(TaskRunner):
         tokenizer = hf_tokenizer(
             local_path, trust_remote_code=trust_remote_code
         )
+        processor = hf_processor(
+            local_path, trust_remote_code=trust_remote_code, use_fast=True
+        )
+        # Load the reward manager for training and validation.
+        reward_kwargs = config.reward_model.get("reward_kwargs", {})
+        reward_fn = load_reward_manager(
+            config,
+            tokenizer,
+            num_examine=0,
+            **reward_kwargs,
+        )
+        val_reward_fn = load_reward_manager(
+            config,
+            tokenizer,
+            num_examine=1,
+            **config.reward_model.get("reward_kwargs", {}),
+        )
 
         resource_pool_manager = self.init_resource_pool_mgr(config)
 
-        # Initialize the PPO trainer.
         train_dataset, val_dataset = prepare_datasets(config, tokenizer)
+        # TODO: train_sampler = create_rl_sampler(config.data, train_dataset)
+
+        # Initialize the PPO trainer.
         trainer = RayPPOTrainer(
             config=config,
             tokenizer=tokenizer,
-            train_dataset=train_dataset,
-            val_dataset=val_dataset,
             role_worker_mapping=self.role_worker_mapping,
             resource_pool_manager=resource_pool_manager,
             ray_worker_group_cls=ray_worker_group_cls,
-            max_output_length=config.data.max_response_length,
+            reward_fn=reward_fn,
+            val_reward_fn=val_reward_fn,
+            processor=processor,
+            train_dataset=train_dataset,
+            val_dataset=val_dataset,
+            # TODO: train_sampler=train_sampler,
         )
         # Initialize the workers of the trainer.
         trainer.init_workers()
