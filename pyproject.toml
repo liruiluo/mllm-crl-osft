@@ -1,0 +1,26 @@
+[project]
+name = "mllm_crl_osft"
+version = "0.1.0"
+description = "OSFT wrapper project for read-only mllm-crl upstream"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+packages = [
+    "mllm_crl_osft",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"mllm_crl_osft/train.py" = ["E402"]
