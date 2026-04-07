@@ -1,91 +1,83 @@
-## 安装
+# Continual Reasoning Gym
 
-### 环境配置
+Continual Reasoning Gym 是一个面向 RLVR（reinforcement learning with verifiable rewards）的持续学习基准代码库。
 
-| Package       | Version        |
-|--------------|----------------|
-| verl         | 0.7.0.dev0     |
-| vlllm        | 0.11.0+empty   |
-| vllm_ascend  | 0.11.0rc1      |
-| torch        | 2.7.1          |
-| torch_npu    | 2.7.1          |
+## 代码库定位
 
-使用昇腾910b的话推荐使用基于`quay.io/ascend/verl:verl-8.3.rc1-910b-ubuntu22.04-py3.11-v0.7.0`构建的镜像。使用英伟达显卡的话可以忽略上面的`torch_npu`和`vllm_ascend`，先安装`torch`、`verl`和`vllm`三者即可。
+这个仓库**以上游 `mllm-crl` 为基底**，但不直接改写 `mllm_crl/` 中的上游实现。统一 benchmark 层、方法注册、指标和结果汇总统一放在新增的 `continual_reasoning_gym/` 包里。
 
-### 代码安装
-完成环境配置后，在同一个Python环境中视安装目的执行下述命令。
+当前工作流分成三层：
 
-* 非开发模式
-    ```bash
-    pip install .
-    ```
+1. **上游基底**：`mllm_crl/`
+   - 保留上游 Reasoning Gym + RLVR 训练入口
+   - 不在这里直接堆 continual benchmark 逻辑
+2. **统一 benchmark 层**：`continual_reasoning_gym/`
+   - 定义 Continual Reasoning Gym 的任务流协议
+   - 统一方法目录
+   - 统一指标与结果汇总
+3. **方法快照 / 迁移分支**：git worktree
+   - `port/osft-4npu-snapshot`
+   - `port/splitlora-8gpu-snapshot`
+   - 用来吸收已有 OSFT / SplitLoRA 代码，而不是污染上游基底
 
-* 开发模式
-    ```bash
-    pip install -e ".[dev]"
-    pre-commit install
-    ```
+## 当前方法范围
 
-## 模型训练
-建议采取下列路径结构
+首轮统一纳入的方法：
+
+- SplitLoRA
+- OSFT
+- EWC
+- ReDo
+- FIRE
+- Muon
+- Prompt Replay
+
+## 当前指标范围
+
+主文统一使用：
+
+- $R_{i,i}$
+- $\mathrm{ACC}$
+- $\mathrm{BWT}$
+- $\mathrm{FWT}$
+- $F_i^{\mathrm{base}}$
+- 训练成本
+
+其中基础能力探针集固定采用 RL's Razor 使用的六个任务：
+
+- HellaSwag（常识推断）
+- TruthfulQA（真实性）
+- MMLU（通识知识）
+- IFEval（指令遵循）
+- WinoGrande（代词消解）
+- HumanEval（代码能力）
+
+## 仓库结构
+
+```text
+continual-reasoning-gym/
+├── mllm_crl/                     # 上游基底，尽量不改
+├── continual_reasoning_gym/      # 新增 benchmark 继承层
+│   ├── protocol.py               # stage-incremental 协议
+│   ├── methods.py                # baseline 目录
+│   ├── metrics.py                # CL 指标
+│   ├── base_probes.py            # 基础能力 probe set
+│   └── results.py                # 结果汇总结构
+├── docs/
+│   └── architecture.zh-CN.md
+└── scripts/
+    └── compute_crg_metrics.py    # 从 matrix / probe 分数汇总指标
 ```
-awesome-name/
-├── mllm-crl/   <--- 此repo
-├── verl/ <--- 克隆 verl v0.7或者软链/verl，方便查看verl代码
-├── reasoning-gym/ <--- 克隆ReasoningGYM，但不要安装，只是查看代码
-└── experiments/ <--- 安装此repo后在此路径下运行训练命令
-    ├── ...
-    └── ...
-```
-### ReasoningGYM
 
-verl有许多可以配置的参数，下面的运行命令主要参考了`verl/examples/grpo_trainer/run_qwen3-8b_npu.sh`中和`reasoning-gym/training/configs/inter_generalisation/algorithmic_qwen_3b.yaml`。使用英伟达的卡时运行命令可能略有不同，可以参考verl给的例子。一些要点：
-* 我们使用的模型较小，进行off-policy训练可能导致熵一直增加，故将ppo_mini_batch_size设定为train_batch_size。
-* verl的许多例子中rollout均为5，我们也使用这个值。
-* ReasoningGYM默认max_response_length为2048。训练时会出现少量超长response，是主要的性能瓶颈。我们参考verl中的例子将其设置为1024。
+## worktree 约定
 
-```
-  PYTHONUNBUFFERED=1 VLLM_ASCEND_ENABLE_NZ=0 HYDRA_FULL_ERROR=1 \
-python -m mllm_crl.train \
-  --config-dir /mnt/zhangguoxi/Projects/llm_cl/reasoning-gym/training/configs/inter_generalisation \
-  --config-name algorithmic_qwen_3b \
-  -- \
-  "hydra.searchpath=[file:///verl/verl/trainer/config]" \
-  actor_rollout_ref.actor.strategy=fsdp \
-  actor_rollout_ref.actor.optim.lr=5e-6 \
-  actor_rollout_ref.actor.ppo_mini_batch_size=32 \
-  actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=10 \
-  actor_rollout_ref.actor.fsdp_config.param_offload=False \
-  actor_rollout_ref.actor.fsdp_config.optimizer_offload=False \
-  actor_rollout_ref.actor.fsdp_config.forward_prefetch=True \
-  ++actor_rollout_ref.actor.entropy_from_logits_with_chunking=True \
-  actor_rollout_ref.actor.use_torch_compile=False \
-  actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=32 \
-  actor_rollout_ref.rollout.gpu_memory_utilization=0.7 \
-  actor_rollout_ref.rollout.load_format=auto \
-  actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
-  actor_rollout_ref.rollout.max_num_seqs=1024 \
-  actor_rollout_ref.rollout.max_num_batched_tokens=8192 \
-  actor_rollout_ref.rollout.n=5 \
-  actor_rollout_ref.model.path=/models/zhangguoxi/Qwen3-1.7B-Base \
-  actor_rollout_ref.model.lora_rank=64 \
-  actor_rollout_ref.model.lora_alpha=64 \
-  actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=32 \
-  actor_rollout_ref.ref.fsdp_config.param_offload=True \
-  actor_rollout_ref.ref.fsdp_config.forward_prefetch=True \
-  ++actor_rollout_ref.ref.entropy_from_logits_with_chunking=True \
-  actor_rollout_ref.ref.use_torch_compile=False \
-  trainer.n_gpus_per_node=4 \
-  trainer.project_name=llm_cl \
-  trainer.device=npu \
-  trainer.experiment_name=composite_algorithmic_qwen3_1.7b_lora \
-  trainer.val_before_train=True \
-  ray_kwargs.ray_init.num_cpus=32 \
-  data.dataloader_num_workers=4 \
-  data.train_batch_size=32 \
-  data.truncation='error' \
-  data.max_response_length=1024 \
-  data.max_prompt_length=1024 \
-  custom_reward_function.path=pkg://mllm_crl.task.reasoning_gym.reward \
-  2>&1 | tee algorithmic_qwen3_1.7b.log
-```
+统一代码库采用 git worktree：
+
+- `crg/main`：主 benchmark 仓库
+- `port/osft-4npu-snapshot`：吸收 4npu 上现有 OSFT 代码
+- `port/splitlora-8gpu-snapshot`：吸收 8gpu 上现有 SplitLoRA 代码
+
+这样可以同时满足两点：
+
+- `mllm-crl` 上游基底保持清楚
+- 现有方法实现可以细粒度迁入统一仓库

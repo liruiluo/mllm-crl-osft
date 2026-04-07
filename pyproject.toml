@@ -21,9 +21,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build]
 packages = [
     "mllm_crl",
+    "continual_reasoning_gym",
 ]
 include = [
     "mllm_crl/**/*.py",
+    "continual_reasoning_gym/**/*.py",
 ]
 
 [tool.ruff]
