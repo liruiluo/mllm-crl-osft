@@ -6,6 +6,16 @@ Continual Reasoning Gym 是一个面向 RLVR（reinforcement learning with verif
 
 这个仓库**以上游 `mllm-crl` 为基底**，但不直接改写 `mllm_crl/` 中的上游实现。统一 benchmark 层、方法注册、指标和结果汇总统一放在新增的 `continual_reasoning_gym/` 包里。
 
+需要先分清两层 `mllm-crl` 语义：
+
+- **sibling repo**：`../mllm-crl`
+  - 当前工作区里真正的 **canonical substrate reference**
+  - 用来核对 canonical example scripts、upstream worker 路径与 protocol reference
+- **repo 内 `mllm_crl/`**
+  - 当前仓库里的 **substrate mirror / compatibility surface**
+  - 作用是让 benchmark repo 在本仓内保持可运行、可审计、可做 boundary guard
+  - 这层不应被继续当成“随手塞 benchmark 逻辑的地方”
+
 当前工作流分成三层：
 
 1. **上游基底**：`mllm_crl/`
@@ -15,10 +25,10 @@ Continual Reasoning Gym 是一个面向 RLVR（reinforcement learning with verif
    - 定义 Continual Reasoning Gym 的任务流协议
    - 统一方法目录
    - 统一指标与结果汇总
-3. **方法快照 / 迁移分支**：git worktree
-   - `port/osft-4npu-snapshot`
-   - `port/splitlora-8gpu-snapshot`
-   - 用来吸收已有 OSFT / SplitLoRA 代码，而不是污染上游基底
+3. **历史迁移参考**
+   - 必要时可用 git worktree、独立 snapshot repo、或冻结补丁作为迁移参考
+   - 这些参考面不属于 repo 自身的稳定目录 contract
+   - 它们的作用是吸收已有 OSFT / SplitLoRA 等实现，而不是污染上游基底
 
 ## 当前方法范围
 
@@ -52,32 +62,250 @@ Continual Reasoning Gym 是一个面向 RLVR（reinforcement learning with verif
 - WinoGrande（代词消解）
 - HumanEval（代码能力）
 
+当前 unified benchmark 对这组六项的约定是：
+
+- `conf/base_ability/external_rls_razor.yaml` 作为默认 Hydra 配置
+- `prepare` 后的 `manifests/launch.json` / `manifests/eval.json` 会显式携带
+  `base_ability.probe_set=rls_razor`
+- 若要把外部能力结果并入统一 eval，可向
+  `eval/external_base_ability.json` 写入该组六项的分数字典，再由统一
+  checkpoint eval 合并进 `benchmark_result.json` / `benchmark_summary.json`
+- `eval/external_base_ability.template.json` 会在 prepare 时自动生成，作为
+  外部能力结果文件的输入模板
+
 ## 仓库结构
 
 ```text
 continual-reasoning-gym/
 ├── mllm_crl/                     # 上游基底，尽量不改
-├── continual_reasoning_gym/      # 新增 benchmark 继承层
-│   ├── protocol.py               # stage-incremental 协议
-│   ├── methods.py                # baseline 目录
-│   ├── metrics.py                # CL 指标
-│   ├── base_probes.py            # 基础能力 probe set
-│   └── results.py                # 结果汇总结构
+├── continual_reasoning_gym/      # importable benchmark core
+│   ├── base_ability/             # 基础能力 summary / suites / probes / external eval
+│   ├── core/
+│   │   ├── adapters/             # 方法适配层（train / task_runner / worker / method glue；OSFT offline CL eval 也归这里）
+│   │   ├── mechanisms/           # 可复用机制核（regularization / reset / replay / optim）
+│   │   ├── methods.py            # 方法注册与 family metadata
+│   │   ├── protocol.py           # canonical protocol / reference metadata
+│   │   ├── task_config.py        # task config merge / resolution
+│   │   └── task_lifecycle.py     # task switch / current-task lifecycle helpers
+│   ├── data/                     # datasets / reasoning_gym_runner
+│   ├── evaluation/               # 通用 eval core：checkpoint eval / plan / metrics / normalization / results（runtime context 与方法特有 eval hook 尽量不留在这里）
+│   ├── external_backends/        # 外部 runner / harness 适配
+│   ├── integration/              # runtime_context / runtime_paths / substrate_bridge / reward_bridge / upstream_guard
+│   ├── orchestration/            # prepare / launch / run_execution / train_entrypoint
+│   ├── _lazy_exports.py          # package facade 共享 lazy-export helper，避免多个 __init__.py 复制 importlib 模板
+├── conf/                         # benchmark-owned Hydra config
+│   ├── common/                   # 稳定公共 canonical 配方
+│   ├── method/                   # 方法增量
+│   ├── base_ability/             # probe set 配置
+│   └── task_config/              # task family / task stream
 ├── docs/
-│   └── architecture.zh-CN.md
-└── scripts/
-    └── compute_crg_metrics.py    # 从 matrix / probe 分数汇总指标
+│   ├── architecture.zh-CN.md
+│   └── baselines/
+├── tools/                        # repo 内部 Python CLI / tool 前门
+│   ├── README.md
+│   └── ...
+├── example_scripts/              # 人直接运行的 shell 启动配方
+│   ├── README.md
+│   └── reasoning_gym/
+└── tests/                        # repo core contract tests
+    ├── README.md
+    └── ...
 ```
 
-## worktree 约定
+## 包内 taxonomy：方法适配层 vs 机制核
 
-统一代码库采用 git worktree：
+`continual_reasoning_gym/` 里当前不是只用一套目录来描述方法，而是显式区分两层：
 
-- `crg/main`：主 benchmark 仓库
-- `port/osft-4npu-snapshot`：吸收 4npu 上现有 OSFT 代码
-- `port/splitlora-8gpu-snapshot`：吸收 8gpu 上现有 SplitLoRA 代码
+### 1. `core/adapters/*`：end-to-end runnable method packages
 
-这样可以同时满足两点：
+这里放的是**一个方法真正跑起来所需的适配层**，例如：
 
-- `mllm-crl` 上游基底保持清楚
-- 现有方法实现可以细粒度迁入统一仓库
+- `train.py`
+- `task_runner.py`
+- `worker.py`
+- 方法私有 config / patch / checkpoint / model glue
+
+也就是说，`core/adapters/*` 回答的是：
+
+- 这个方法在 benchmark 里如何被注册？
+- prepare / train / eval / worker 路径怎么接？
+- 这个方法自己的 runtime glue 在哪里？
+
+对这层还有一条新的代码组织规则：不要让每个轻量方法的 `task_runner.py` 各自复制整段 runner 主流程。像 EWC / FIRE / ReDo / Prompt Replay / SplitLoRA 这类只是在数据包装、preflight 检查或 task-switch hook 上有差异的方法，应优先复用 `BenchmarkReasoningGymRunner` 的共享 run scaffold，只在 adapter 子类里覆写少量 hook（例如 `before_setup(...)`、`prepare_runner_datasets(...)`、`after_init_workers(...)`）。
+
+同样地，也不要让每个轻量方法的 `train.py` 各自保留一份近似相同的 `@hydra.main(...) + run_reasoning_gym_ppo(...)` 壳。像 Vanilla / EWC / FIRE / ReDo / Prompt Replay / Muon / SplitLoRA 这类共享同一条 benchmark-owned train 主流程的方法，应优先复用 `orchestration/train_entrypoint.py` 里的 `build_reasoning_gym_ppo_main(...)`，只把真正的方法差异（例如 runner class 或少量 runtime pre-hook）留在 adapter 自己的 `train.py`。
+
+### 2. `core/mechanisms/*`：reusable mechanism primitives
+
+这里放的是**可被多个层复用的机制核**，例如：
+
+- `regularization/ewc.py`
+- `reset/fire.py`
+- `reset/redo.py`
+- `replay/prompt_replay.py`
+- `optim/muon.py`
+
+它们回答的是：
+
+- EWC penalty 本身怎么定义？
+- FIRE / ReDo 的 reset 规则是什么？
+- Prompt Replay 的 sampler / dataset / state 机制是什么？
+- Muon optimizer kernel 怎么实现？
+
+### 3. 为什么两层都要保留
+
+因为 benchmark repo 既需要：
+
+- **方法级 runnable adapter**：让每个方法能在统一 benchmark 里真正训练/评测
+- **机制级 reusable kernel**：让算法 audit、worker、prepare、tests 能复用同一份逻辑
+
+如果只保留 `core/adapters/*`，算法核会被埋进 method-specific glue；  
+如果只保留 `regularization/reset/replay/optim`，又不足以表达完整 runnable method path。
+
+当前放置规则可压成一句话：
+
+- **方法私有 train / worker / task-runner / runtime glue** → `core/adapters/*`
+- **可跨层复用的算法核 / config / sampler / reset / optimizer 机制** → `core/mechanisms/*`（按 `regularization/`、`reset/`、`replay/`、`optim/` 分桶）
+
+注意：并不是每个方法都需要同时占两层。像 OSFT / SplitLoRA 这类方法私有 runtime 面很厚，所以更多实现自然留在 `core/adapters/*`；而 EWC / FIRE / ReDo / Prompt Replay / Muon 则同时有清晰的“方法适配层 + 机制核”两层。进一步地，`evaluation/checkpoint_eval.py` 这类通用 eval core 如果不得不碰到方法特有差异，也应优先通过 **method metadata / adapter-owned eval hook** 来接，而不是继续把越来越多的 method-specific helper 直接堆在 `evaluation/` 根里。
+
+注意：
+
+- `mllm_crl/` 是 repo 内的 substrate mirror / compatibility surface；当前工作区里真正的 canonical substrate reference 仍优先看 sibling repo `../mllm-crl`
+- `conf/` 只放 benchmark-owned Hydra config，不放运行产物、机器私有 glue 或一次性命令记录
+- `continual_reasoning_gym/` 现在已经把原先平铺的 benchmark core 再分成 `core/`、`data/`、`integration/`、`orchestration/` 四层；root 只保留包入口与各子包
+- `conf/common/` 现在承载稳定公共 canonical 配方；`continual_reasoning_gym/core/protocol.py` 负责协议/引用元数据，不再单独硬编码整批公共训练默认值
+- `tools/prepare/prepare_canonical500_matrix.py` 现在也直接读取 `conf/method/*.yaml` 和 `conf/base_ability/*.yaml`，不再在工具里复制一份方法/base-ability 默认值
+- `tools/` 和 `tests/` 现在只保留 **benchmark core** 的 repo 级工具与测试
+- `example_scripts/` 只放薄 shell 启动配方，不承载 benchmark 核心实现
+- `integration/runtime_context.py` 负责 `install_runtime_context(...)` / `resolve_runtime_hooks(...)` 这类 runtime wiring，不再把它们留在 `evaluation/` 这种通用 eval core 名下
+- `tools/` 只回答 repo core 的 prepare / run / eval / metrics / audit；其中 `tools/run/train_method_adapter.py` 是少数需要先安装 benchmark-owned runtime context 再进入 adapter train module 的通用前门
+- `tools/` 只回答 repo core 的 prepare / run / eval / metrics / audit；当前工作区的 results-board、authoritative queue、live monitor、deploy glue 已经迁到 workspace `工具/canonical500/`
+- package facade 也按同样原则收薄：如果多个子包都只是在 `__init__.py` 里声明 `EXPORT_MAP` 做 lazy public API，就不要继续复制 `importlib + __getattr__ + __dir__` 样板；公共样板应统一收进 `_lazy_exports.py`
+- 对 adapter 内部也一样：如果多个方法只是在 shared runner 主流程的几个插点上有差异，就把通用 run 流程留在 `data/reasoning_gym_runner.py` 的 `BenchmarkReasoningGymRunner`，让 adapter 只保留方法差异 hook，而不是继续复制整段 `run()`
+- 真实运行产物默认写到 workspace 根下：
+  - `/home/leadtek/Downloads/projects/crl-benchmark-workspace/运行产物/实验产物/continual-reasoning-gym/`
+- 当前工作区专用的 canonical500 运维代码已经迁到：
+  - `/home/leadtek/Downloads/projects/crl-benchmark-workspace/工具/canonical500/`
+
+## 历史迁移参考约定
+
+如果需要吸收远端机器上的已有方法实现，可以临时使用 git worktree、
+独立 snapshot repo、或冻结补丁作为迁移参考。但这些参考面不应被写成
+当前 repo 的稳定结构，也不应替代 `docs/` 里的长期 protocol / audit 文档。
+
+## 首轮统一实验入口
+
+当前仓库的正式 orchestration 入口已经收成 **Hydra-only**：
+
+```bash
+python tools/prepare_crg_experiment.py \
+  experiment_name=smoke_osft \
+  task_config=/abs/path/to/task.yaml \
+  model_path=Qwen/Qwen3-4B \
+  method=osft
+```
+
+随后可直接由主仓执行：
+
+```bash
+python tools/run_prepared_experiment.py \
+  run_root=/home/leadtek/Downloads/projects/crl-benchmark-workspace/运行产物/实验产物/continual-reasoning-gym/runs/osft/smoke_osft \
+  stage=train
+```
+
+也可以统一扫当前已准备/已启动的 runs：
+
+```bash
+python tools/summarize_crg_runs.py --format markdown
+```
+
+它会在 workspace `运行产物/实验产物` 根下创建统一目录（详见 `docs/run-root-contract.md`）：
+
+- `/home/leadtek/Downloads/projects/crl-benchmark-workspace/运行产物/实验产物/continual-reasoning-gym/runs/<method>/<experiment_name>/`
+
+并包含：
+
+- `checkpoints/`
+- `eval/`
+- `hydra/`
+- `logs/`
+- `manifests/`
+- `metrics/`
+
+并生成：
+
+- `manifests/launch.json`
+- `manifests/eval.json`
+- `manifests/command.sh`
+- `manifests/eval-command.sh`
+- `manifests/run-status.json`（执行后）
+- `logs/run.log`（执行后）
+
+## Hydra orchestration config
+
+当前主仓新增了 `conf/`：
+
+- `conf/prepare_experiment.yaml`
+- `conf/run_prepared_experiment.yaml`
+- `conf/common/*/*.yaml`
+- `conf/method/*.yaml`
+
+其中目前已覆盖：
+
+- `osft`
+- `splitlora`
+- `ewc`
+- `redo`
+- `fire`
+- `muon`
+- `prompt_replay`
+
+当前建议是：
+
+- 用 Hydra config 作为 orchestration 的配置源
+- `launch.json` / `eval.json` 作为冻结后的执行产物
+- shared orchestration core 放在 Python module 里
+- `tools/prepare_crg_experiment.py` / `tools/run_prepared_experiment.py` 只保留 Hydra 用户接口，不再维护并行的 argparse 正式入口
+- 人直接准备 canonical500 例子时，优先使用 `example_scripts/reasoning_gym/*.sh`
+
+当前阶段如果某个方法的 trainer/runtime 还没有完全迁入主仓，脚本会默认把 `repo_root` 指向对应 snapshot worktree，并在 manifest 里把 `source` 标成 `snapshot`。
+
+目前的状态已经分化成两层：
+
+- `splitlora`：默认直接走主仓 runtime，`repo_root` / `method-root` 都落在 `crg/main`
+- `osft`：现在也默认直接走主仓 runtime，`repo_root` / `method-root` 都落在 `crg/main`
+
+## 上游基底 guardrail
+
+当前仓库要求 `mllm_crl/` 保持与 upstream 同步；如果需要本地适配，优先放到
+`continual_reasoning_gym/`。
+
+可直接运行：
+
+```bash
+python tools/audit/audit_mllm_crl_upstream_sync.py \
+  --upstream-repo ../mllm-crl
+```
+
+当前默认会比较：
+
+- 本地：`./mllm_crl/`
+- 上游：`../mllm-crl` 的 `origin/master:mllm_crl`
+
+如果输出 `OK`，说明本地 substrate 仍是纯 upstream 状态；如果失败，就先同步
+`mllm_crl/`，不要把 benchmark 逻辑直接写回这层。
+
+## OSFT 评测当前新能力
+
+`tools/eval/evaluate_osft_offline.py` 现在支持两种路径：
+
+1. **fresh eval**
+   - 主仓直接加载 `global_step_xxx/actor/huggingface_osft_merged`
+   - 重新跑 final row
+2. **cached final-row reuse**
+   - 如果 `--final-row-output` 已经指向一个完整 `task_results` 文件
+   - 主仓会直接复用这个 final row，跳过模型加载与推理
+   - 只重建对角线与 CL 指标
+
+第二条路径是为了把旧 OSFT 正式 run 尽快纳入统一仓库口径，而不要求当下必须有空闲加速卡。

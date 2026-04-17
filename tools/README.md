@@ -1,0 +1,90 @@
+# CRG repo tools
+
+这个目录只放 **benchmark core** 需要的 repo 级 Python 工具前门。
+
+## 当前结构
+
+### 根目录：少量主前门
+- `bootstrap_repo.py`
+- `prepare_crg_experiment.py`
+- `run_prepared_experiment.py`
+- `summarize_crg_runs.py`
+- `run_repo_unittest_suite.py`
+
+### `prepare/`
+- `prepare_canonical500_matrix.py`
+- `prepare_external_base_ability_run.py`
+- `prepare_lm_eval_harness_external_eval.py`
+
+### `run/`
+- `run_external_base_ability_followup.py`
+- `run_external_checkpoint_exports.py`
+- `run_lm_eval_harness_external_eval.py`
+- `train_method_adapter.py`
+
+### `eval/`
+- `evaluate_checkpoint_cl.py`
+- `evaluate_osft_offline.py`（thin CLI，调用 `core/adapters/osft/offline_cl_eval.py`）
+- `refresh_external_base_ability_sidecars.py`
+
+### `metrics/`
+- `compute_crg_metrics.py`
+- `compute_base_ability_metrics.py`
+- `normalize_existing_results.py`
+- `normalize_external_base_ability.py`
+- `build_external_base_ability_payload.py`
+- `materialize_lm_eval_harness_external_base_ability.py`
+
+### `audit/`
+- `audit_canonical500_matrix.py`
+- `audit_canonical500_live_curves.py`
+- `audit_live_task_curves.py`
+- `audit_training_progress.py`
+- `audit_mllm_crl_upstream_sync.py`
+
+## 不该继续放这里的
+
+下面这些属于 **workspace ops**，已经迁到：
+
+- `/home/leadtek/Downloads/projects/crl-benchmark-workspace/工具/canonical500/`
+
+具体包括：
+- active target maps
+- sidecar / external-followup / results-board refresh
+- method-overall renderer
+- authoritative queue registry
+- local queue runner
+- 8GPU OSFT longrun deploy / launcher glue
+
+## 判断规则
+
+如果一个工具回答的是下面这些问题，它大概率属于 repo core：
+- benchmark 协议怎么准备？
+- run_root 怎么执行？
+- eval 怎么跑？
+- 指标怎么算？
+- 结果怎么归一化？
+- 算法 / 协议 / substrate 边界是否正确？
+
+如果一个工具回答的是下面这些问题，它大概率不该留在这里：
+- 当前 8GPU / 8NPU / 4NPU 哪条 lane 在跑？
+- results board / method overall 怎么刷新？
+- 当前工作区 authoritative queue 怎么排？
+- 某台远端机器上的 deploy / watcher / local glue 怎么接？
+
+## grouped CLI 的 bootstrap 规则
+
+- `tools/bootstrap_repo.py` 仍是 bootstrap 真值源。
+- grouped `tools/<group>/*.py` 在直接路径执行且遇到外部冲突 `tools` package 时，不再各自手写一整段 `importlib.util.spec_from_file_location(...)` 样板。
+- 现在统一通过 repo 根的 `crg_repo_bootstrap_loader.py` 回到 `tools/bootstrap_repo.py`，这样保留冲突安全，同时把 wrapper 代码收薄。
+- root-level Hydra 前门也不要再各写一份 `--help` / Hydra import / `@hydra.main(...)` 壳；像 `prepare_crg_experiment.py` 与 `run_prepared_experiment.py` 这种脚本，应统一复用 `tools/bootstrap_repo.py` 里的 `run_hydra_entrypoint(...)`。
+- adapter-owned `train.py` 也应尽量保持很薄：轻量方法共享 `build_reasoning_gym_ppo_main(...)`，`tools/run/train_method_adapter.py` 负责 method metadata + runtime-context 安装，而不是每个 adapter 再复制一份 Hydra 训练壳。
+
+## 与其他目录的边界
+
+- `continual_reasoning_gym/`
+  - importable core implementation
+- `tools/`
+  - repo 内部 Python CLI / tool front doors
+- `example_scripts/`
+  - 人直接运行的 shell 启动配方

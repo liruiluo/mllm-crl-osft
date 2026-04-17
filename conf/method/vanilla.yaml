@@ -1,0 +1,4 @@
+name: vanilla
+method_root: null
+trainer_config_name: ppo_trainer
+extra_overrides: []

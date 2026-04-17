@@ -1,0 +1,8 @@
+name: fire
+method_root: null
+trainer_config_name: ppo_trainer
+extra_overrides: []
+fire:
+  enabled: true
+  ns_steps: 5
+  include_lm_head: false

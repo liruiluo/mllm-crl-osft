@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+from continual_reasoning_gym._lazy_exports import build_lazy_exports
+
+EXPORT_MAP = {
+    'ReasoningGymDataset': (
+        'continual_reasoning_gym.integration.substrate_bridge',
+        'ReasoningGymDataset',
+    ),
+    'ReasoningGymRunner': (
+        'continual_reasoning_gym.integration.substrate_bridge',
+        'ReasoningGymRunner',
+    ),
+    'build_hydra_runtime_context': (
+        'continual_reasoning_gym.integration.runtime_paths',
+        'build_hydra_runtime_context',
+    ),
+    'build_model_runtime_context': (
+        'continual_reasoning_gym.integration.runtime_paths',
+        'build_model_runtime_context',
+    ),
+    'compare_tree_contents': (
+        'continual_reasoning_gym.integration.upstream_guard',
+        'compare_tree_contents',
+    ),
+    'compute_content_correctness': (
+        'continual_reasoning_gym.integration.reward_bridge',
+        'compute_content_correctness',
+    ),
+    'compute_format_correctness': (
+        'continual_reasoning_gym.integration.reward_bridge',
+        'compute_format_correctness',
+    ),
+    'compute_score': (
+        'continual_reasoning_gym.integration.reward_bridge',
+        'compute_score',
+    ),
+    'ensure_harmony_runtime_ready': (
+        'continual_reasoning_gym.integration.harmony_bootstrap',
+        'ensure_harmony_runtime_ready',
+    ),
+    'prepare_upstream_datasets': (
+        'continual_reasoning_gym.integration.substrate_bridge',
+        'prepare_upstream_datasets',
+    ),
+    'install_runtime_context': (
+        'continual_reasoning_gym.integration.runtime_context',
+        'install_runtime_context',
+    ),
+    'remap_path_into_repo': (
+        'continual_reasoning_gym.integration.runtime_paths',
+        'remap_path_into_repo',
+    ),
+    'resolve_runtime_hooks': (
+        'continual_reasoning_gym.integration.runtime_context',
+        'resolve_runtime_hooks',
+    ),
+    'resolve_default_hydra_searchpath': (
+        'continual_reasoning_gym.integration.runtime_paths',
+        'resolve_default_hydra_searchpath',
+    ),
+}
+
+__all__, __getattr__, __dir__ = build_lazy_exports(
+    __name__,
+    globals(),
+    EXPORT_MAP,
+)

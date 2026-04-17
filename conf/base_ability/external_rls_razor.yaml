@@ -1,0 +1,10 @@
+enabled: false
+source_family: external_generic
+probe_set: rls_razor
+suite_ids:
+  - hellaswag
+  - truthfulqa
+  - mmlu
+  - ifeval
+  - winogrande
+  - humaneval

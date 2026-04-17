@@ -22,6 +22,4 @@ htmlcov/
 *.swo
 .DS_Store
 
-# Generated local run artifacts
-results/runs/*
-!results/runs/README.md
+# Generated local run artifacts live outside the repo under the workspace

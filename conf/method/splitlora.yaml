@@ -1,0 +1,17 @@
+name: splitlora
+method_root: null
+trainer_config_name: ppo_trainer
+extra_overrides:
+  - actor_rollout_ref.rollout.gpu_memory_utilization=0.35
+  - actor_rollout_ref.rollout.max_model_len=2048
+splitlora:
+  rank: 128
+  alpha: 128.0
+  split_alpha: 10.0
+  dropout: 0.0
+  include_mlp: false
+  feature_sample_size: 64
+  feature_sample_per_step: 16
+  max_basis_size: 32
+  basis_cap_policy: head
+  target_modules: null

@@ -1,0 +1,11 @@
+run_root: null
+manifest: null
+stage: train
+dry_run: false
+print_command_only: false
+
+hydra:
+  job:
+    chdir: false
+  run:
+    dir: ${hydra:runtime.cwd}/outputs/crg_orchestration/run/${stage}/${now:%Y-%m-%d}/${now:%H-%M-%S}

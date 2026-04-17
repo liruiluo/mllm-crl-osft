@@ -1,0 +1,9 @@
+name: redo
+method_root: null
+trainer_config_name: ppo_trainer
+extra_overrides: []
+redo:
+  enabled: true
+  tau: 0.1
+  use_lecun_init: false
+  calibration_examples: 8

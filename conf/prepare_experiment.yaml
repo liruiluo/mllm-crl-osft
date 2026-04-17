@@ -1,0 +1,18 @@
+defaults:
+  - method: osft
+  - base_ability: external_rls_razor
+  - common/data: canonical500
+  - common/model: qwen3_4b
+  - common/actor: grpo_fsdp
+  - common/rollout: vllm
+  - common/ref: default
+  - common/algorithm: grpo
+  - common/trainer: canonical500
+  - common/fsdp: offload
+  - _self_
+
+experiment_name: ???
+task_config: ???
+model_path: ${common.model.path}
+output_root: null
+eval_enabled: true

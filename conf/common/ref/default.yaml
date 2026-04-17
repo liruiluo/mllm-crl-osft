@@ -1,0 +1,5 @@
+common:
+  ref:
+    log_prob_micro_batch_size_per_gpu: 16
+    entropy_from_logits_with_chunking: true
+    use_torch_compile: false

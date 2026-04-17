@@ -1,0 +1,13 @@
+name: prompt_replay
+method_root: null
+trainer_config_name: ppo_trainer
+extra_overrides: []
+prompt_replay:
+  enabled: true
+  replay_fraction: 0.5
+  cooldown_steps: 5
+  max_reuse: 5
+  min_pass_rate: 0.24
+  max_pass_rate: 0.7
+  prompts_per_step: null
+  seed: 1

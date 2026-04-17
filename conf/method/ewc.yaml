@@ -1,0 +1,10 @@
+name: ewc
+method_root: null
+trainer_config_name: ppo_trainer
+extra_overrides: []
+ewc:
+  enabled: true
+  penalty_coef: 1.0
+  fisher_decay: 1.0
+  max_fisher_samples: -1
+  eps: 1.0e-8

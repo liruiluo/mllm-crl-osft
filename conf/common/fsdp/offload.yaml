@@ -1,0 +1,9 @@
+common:
+  fsdp:
+    actor:
+      param_offload: true
+      optimizer_offload: true
+      forward_prefetch: true
+    ref:
+      param_offload: true
+      forward_prefetch: true

@@ -7,13 +7,24 @@ Continual Reasoning Gym 以上游 `mllm-crl` 为基底，但不直接把 continu
 1. `mllm_crl` 作为上游基底，应保持可追踪、可继承
 2. OSFT / SplitLoRA 已经在不同机器上长出了各自的 continual 代码，统一时更适合新增一层 benchmark 继承层，而不是回写上游
 
-因此，这个仓库采用“**上游基底 + benchmark 继承层 + 方法快照 worktree**”三层结构。
+因此，这个仓库采用“**上游基底 + benchmark 继承层 + 历史迁移参考**”三层结构。
 
 ## 2. 三层结构
 
 ### 2.1 上游基底：`mllm_crl/`
 
 这一层保留原始的 Reasoning Gym + RLVR 训练入口。当前仓库不在这一层直接增加 Continual Reasoning Gym 的专有逻辑。
+
+这里还要分清两个相近但不等价的入口：
+
+- **sibling `../mllm-crl`**
+  - 当前工作区里的 canonical reference source
+  - 用来核对 upstream example scripts、worker 路径和 protocol reference
+- **repo 内 `./mllm_crl`**
+  - 当前仓库的 substrate mirror / compatibility surface
+  - 用来让 benchmark repo 自身保持可运行、可审计、可做 upstream guard
+
+因此，这两层不是重复收纳，而是 **reference source** 与 **repo-local compatibility surface** 的分工。后续若要判断算法或 protocol 是否 benchmark-native，优先回 sibling `../mllm-crl`；若要保证本仓可运行与做 boundary audit，再看 repo 内 `./mllm_crl`。
 
 ### 2.2 benchmark 继承层：`continual_reasoning_gym/`
 
@@ -27,14 +38,110 @@ Continual Reasoning Gym 以上游 `mllm-crl` 为基底，但不直接把 continu
 
 这里是 Continual Reasoning Gym 的主实现层。
 
-### 2.3 方法快照 worktree
+当前这层的包内结构已经从“root 下平铺很多核心模块”继续收成几类稳定子层：
 
-当前已有两个方法快照：
+- `core/`
+  - `methods.py`
+  - `protocol.py`
+  - `task_config.py`
+  - `task_lifecycle.py`
+- `data/`
+  - `datasets.py`
+  - `crl_datasets.py`
+  - `reasoning_gym_runner.py`
+- `integration/`
+  - `runtime_context.py`
+  - `runtime_paths.py`
+  - `substrate_bridge.py`
+  - `reward_bridge.py`
+  - `upstream_guard.py`
+  - `harmony_bootstrap.py`
+- `orchestration/`
+  - `prepare.py`
+  - `launch.py`
+  - `run_execution.py`
+  - `train_entrypoint.py`
+  - `osft_longrun_launcher.py`
+- 以及：
+  - `base_ability/`
+  - `evaluation/`（通用 eval core；runtime context 与方法特有 eval hook 尽量不留在这里）
+  - `external_backends/`
+  - `_lazy_exports.py`（package facade 的共享 lazy-export helper，避免多个子包 `__init__.py` 重复样板）
+  - `core/adapters/`（各方法子目录，如 `vanilla/`、`ewc/`、`fire/`、`redo/`、`muon/`、`osft/`、`prompt_replay/`、`splitlora/`；像 OSFT offline CL eval 这种方法私有评测桥也收在这里）
+  - `core/mechanisms/`（下含 `regularization/`、`reset/`、`replay/`、`optim/`）
 
-- `port/osft-4npu-snapshot`
-- `port/splitlora-8gpu-snapshot`
+这里有一个容易误读但其实是**刻意保留**的两层 taxonomy：
 
-这两个 worktree 的作用不是直接拿来当最终主线，而是作为迁移参考：
+#### A. `core/adapters/*`：方法的 runnable adapter 层
+
+`core/adapters/*` 不只是“算法名目录”，它代表的是一个方法在 benchmark 里**真正能跑起来**的适配层。这里通常放：
+
+- `train.py`
+- `task_runner.py`
+- `worker.py`
+- 方法私有 config / checkpoint / patch / model glue
+
+也就是说，这层回答的是：
+
+- 这个方法在统一 benchmark 中如何接 prepare / launch / worker / eval？
+- 这个方法自己的 runtime glue 放哪？
+
+这里也顺带解释两个容易让人困惑的点：
+
+1. 像 `osft` 这种方法，如果评测逻辑本身已经强依赖它自己的 checkpoint 形状、日志恢复、HF merged model 路径和 partial-run cache，那么它更像 **adapter-owned eval glue**，而不是所有方法共用的 `evaluation/` 通用核心。对这类特例，更合理的放法是留在 `core/adapters/<method>/` 下，而不是在 `evaluation/` 根再长一个看起来像通用模块、其实只服务单一方法的文件。
+2. 像 `checkpoint_eval.py` 这种通用 eval core，如果必须碰到 Prompt Replay / SplitLoRA 之类的方法差异，也应优先通过 **`core/methods.py` 里的 method metadata** 或 **adapter-owned eval support** 来接，而不是继续把越来越多 method-specific helper 直接堆回 `evaluation/` 根层。
+3. `install_runtime_context(...)`、`resolve_runtime_hooks(...)` 这类 runtime wiring 虽然会被 eval 和 train 共用，但它们不属于 eval contract 本身；更合理的归属是 `integration/runtime_context.py`，而不是继续挂在 `evaluation/checkpoint_eval.py` 里。
+4. package facade 也是 code readability 的一部分：如果多个子包都只是在 `__init__.py` 里提供 lazy public API，公共 `importlib + __getattr__ + __dir__` 样板应统一收进 `_lazy_exports.py`，而不是让每个子包各自复制一遍近似模板。
+5. `task_runner.py` 也不要默认一方法一份完整复制。对只在 preflight 校验、dataset 包装、task-switch hook 上有差异的轻量方法，更合理的形状是：共享 run 主流程留在 `BenchmarkReasoningGymRunner`，adapter 子类只覆写少量 hook；只有像 OSFT 这种真正有更厚 resume / trainer seam 的方法，才值得保留更重的专用 runner。
+6. `train.py` 也不应默认每个轻量 adapter 都保留一份完整的 Hydra 壳。对共享同一条 benchmark-owned train 主流程的方法，更合理的形状是：把公共 `@hydra.main(...) + run_reasoning_gym_ppo(...)` 样板收进 `orchestration/train_entrypoint.py::build_reasoning_gym_ppo_main(...)`，让 adapter 只声明 runner class 和少量 runtime pre-hook；只有像 OSFT 这种训练入口本身就绑定上游 trainer seam 的重方法，才继续保留更厚的专用 `train.py`。
+
+#### B. `core/mechanisms/*`：可复用机制核
+
+这一层保留可跨 method adapter、worker、tests、prepare 复用的机制实现，例如：
+
+- `regularization/ewc.py`
+- `reset/fire.py`
+- `reset/redo.py`
+- `replay/prompt_replay.py`
+- `optim/muon.py`
+
+这层回答的是：
+
+- 算法机制本身是什么？
+- 可以被哪些路径共享？
+- benchmark 做 reference audit / worker seam test 时，应该锚到哪一份机制核？
+
+#### C. 为什么不是只留一层
+
+因为 CRG 同时需要：
+
+1. **方法级 end-to-end runnable path**
+2. **机制级 reusable implementation**
+
+如果所有东西都塞进 `core/adapters/*`，算法核会和 runtime glue 混在一起；  
+如果只保留 `regularization/reset/replay/optim`，又无法表达完整的 benchmark method adapter。
+
+因此当前更准确的理解是：
+
+- `core/adapters/*` = **方法适配层**
+- `core/mechanisms/*` = **机制核层**
+
+两层并存不是重复分类，而是分别服务于 runnable path 和 reusable kernel。
+
+这也解释了为什么：
+
+- EWC / FIRE / ReDo / Prompt Replay / Muon 会同时在 `core/adapters/*` 和机制层出现
+- OSFT / SplitLoRA 因为方法私有 runtime 面更厚，更多实现会自然留在 `core/adapters/*`
+
+这一层还负责 benchmark-owned 的 eval contract 收口；当前明确新增一条规则：checkpoint-based continual eval 中，每个 task 的 pre-CL `baseline` 视为**共享的初始模型工件**。如果多个方法共享同一初始模型且 task/eval contract 不变，就应复用同一份 baseline cache/result，而不是按方法重复重跑。
+
+这一层的稳定公共 canonical 配方现已进一步收进 `conf/common/`，包括 data / model / actor / rollout / ref / algorithm / trainer / fsdp 这些跨方法共享默认值；`core/protocol.py` 保留协议与 reference metadata，而不再单独背整批公共训练默认值。
+
+### 2.3 历史迁移参考
+
+必要时可以冻结历史实现快照或辅助 worktree 作为迁移参考，但这些路径不应被当作 repo 自身的稳定结构 contract。
+
+这类迁移参考的作用不是直接拿来当最终主线，而是：
 
 - 先把远端机器上的现有工作树冻结成快照
 - 再把可复用实现细粒度迁入 `crg/main`
@@ -61,6 +168,35 @@ Continual Reasoning Gym 以上游 `mllm-crl` 为基底，但不直接把 continu
 - OSFT / SplitLoRA 先从已有快照迁入
 - EWC / ReDo / FIRE / Muon / Prompt Replay 在统一 benchmark 层中实现
 
+如果从代码布局角度看，方法组织还要再加一条 placement rule：
+
+- **方法级训练入口、task runner、worker、runtime glue** 放进 `core/adapters/*`
+- **方法背后的可复用正则化 / reset / replay / optimizer 机制核** 放进 `core/mechanisms/regularization/`、`core/mechanisms/reset/`、`core/mechanisms/replay/`、`core/mechanisms/optim/`
+
+这样做的目的不是“让目录更多”，而是让：
+
+- repo core prepare / launch / eval 能对接方法适配层
+- 算法 reference audit、runtime seam test、worker task-switch test 能锚到机制核层
+
+这也是当前 package taxonomy 的主要分层逻辑。
+
+## 3.1 repo-core vs workspace-ops
+
+当前代码层还明确区分了：
+
+- **repo-core tools**：`code/continual-reasoning-gym/tools/`
+  - prepare / run / eval / metrics / audit
+  - `tools/run/train_method_adapter.py` 作为需要 benchmark-owned runtime context 的通用 adapter 训练前门
+- **workspace ops**：`/home/leadtek/Downloads/projects/crl-benchmark-workspace/工具/canonical500/`
+  - results-board
+  - sidecar / external-followup refresh
+  - authoritative queue
+  - live monitor
+  - deploy glue
+
+这条边界是当前 code 收纳里必须保住的约束：  
+repo 内只留 benchmark core 的可复现协议与工具前门，workspace 活运维 glue 留在工作区工具层，不再回流进 repo。
+
 ## 4. 指标组织
 
 Continual Reasoning Gym 主文默认使用：
@@ -83,10 +219,11 @@ Continual Reasoning Gym 主文默认使用：
 - WinoGrande
 - HumanEval
 
-## 5. 下一步实现顺序
+当前代码侧已把这组六项进一步收成 benchmark-owned contract：
 
-1. 在 `continual_reasoning_gym/` 中补齐协议、方法目录、指标与结果结构
-2. 吸收 OSFT / SplitLoRA 的现有 continual 代码
-3. 为 EWC / ReDo / FIRE / Muon / Prompt Replay 建立统一入口
-4. 对已有结果先做一次统一汇总
-5. 再启动其余 baseline 的新实验
+- 默认配置：`conf/base_ability/external_rls_razor.yaml`
+- prepare 后 eval manifest 会显式携带 `probe_set=rls_razor`
+- 每个 run 会自动生成 `eval/external_base_ability.template.json`
+- 若外部 runner 产出真实 probe 分数，可写入
+  `eval/external_base_ability.json`，随后由 unified checkpoint eval 合并进
+  raw payload，再统一归一化到 `benchmark_result.json` / `benchmark_summary.json`

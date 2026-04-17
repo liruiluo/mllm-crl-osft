@@ -1,0 +1,8 @@
+common:
+  rollout:
+    name: vllm
+    log_prob_micro_batch_size_per_gpu: 16
+    gpu_memory_utilization: 0.55
+    load_format: safetensors
+    tensor_model_parallel_size: 1
+    n: 5

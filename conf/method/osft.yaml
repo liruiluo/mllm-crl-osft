@@ -1,0 +1,11 @@
+name: osft
+method_root: null
+trainer_config_name: ppo_trainer
+extra_overrides: []
+osft:
+  rank_ratio: 0.5
+  target_patterns: []
+  initialize_osft: true
+  fsdp2_lazy_init: false
+  upcast_dtype: float32
+  output_dtype: bfloat16

@@ -1,0 +1,4 @@
+common:
+  model:
+    path: /models/zhangguoxi/Qwen3-4B
+    use_shm: true

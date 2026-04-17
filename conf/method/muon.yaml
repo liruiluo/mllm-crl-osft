@@ -1,0 +1,23 @@
+name: muon
+method_root: null
+trainer_config_name: ppo_trainer
+extra_overrides:
+  - actor_rollout_ref.actor.strategy=fsdp2
+  - actor_rollout_ref.actor.fsdp_config.param_offload=false
+  - actor_rollout_ref.actor.fsdp_config.optimizer_offload=false
+  - actor_rollout_ref.actor.fsdp_config.offload_policy=false
+  - actor_rollout_ref.actor.fsdp_config.use_orig_params=false
+muon:
+  optimizer: Muon
+  optimizer_impl: continual_reasoning_gym.core.mechanisms.optim.muon
+  use_orig_params: false
+  ppo_micro_batch_size_per_gpu: 1
+  momentum: 0.95
+  ns_steps: 5
+  nesterov: true
+  betas: [0.9, 0.999]
+  adamw_eps: 1.0e-8
+  adamw_lr_ratio: 1.0
+  adamw_weight_decay_ratio: 1.0
+  max_muon_aspect_ratio: 8.0
+  max_muon_dim: 65536
