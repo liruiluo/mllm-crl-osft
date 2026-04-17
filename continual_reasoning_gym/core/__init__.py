@@ -53,6 +53,24 @@ EXPORT_MAP = {
         'continual_reasoning_gym.core.methods',
         'method_spec_map',
     ),
+    'SUITE_SPECS': ('continual_reasoning_gym.core.suites', 'SUITE_SPECS'),
+    'SuiteSpec': ('continual_reasoning_gym.core.suites', 'SuiteSpec'),
+    'SuiteTaskGroupSpec': (
+        'continual_reasoning_gym.core.suites',
+        'SuiteTaskGroupSpec',
+    ),
+    'resolve_suite_spec': (
+        'continual_reasoning_gym.core.suites',
+        'resolve_suite_spec',
+    ),
+    'resolve_suite_task_groups': (
+        'continual_reasoning_gym.core.suites',
+        'resolve_suite_task_groups',
+    ),
+    'suite_spec_map': (
+        'continual_reasoning_gym.core.suites',
+        'suite_spec_map',
+    ),
     'resolve_initial_task_name': (
         'continual_reasoning_gym.core.task_lifecycle',
         'resolve_initial_task_name',

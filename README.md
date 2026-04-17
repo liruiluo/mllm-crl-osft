@@ -309,3 +309,5 @@ python tools/audit/audit_mllm_crl_upstream_sync.py \
    - 只重建对角线与 CL 指标
 
 第二条路径是为了把旧 OSFT 正式 run 尽快纳入统一仓库口径，而不要求当下必须有空闲加速卡。
+
+- `continual_reasoning_gym/core/suites.py`：family-owned suite metadata（llm/vlm/agent、external roots、selected/deferred task groups）

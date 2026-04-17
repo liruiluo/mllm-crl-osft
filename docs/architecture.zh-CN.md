@@ -227,3 +227,16 @@ Continual Reasoning Gym 主文默认使用：
 - 若外部 runner 产出真实 probe 分数，可写入
   `eval/external_base_ability.json`，随后由 unified checkpoint eval 合并进
   raw payload，再统一归一化到 `benchmark_result.json` / `benchmark_summary.json`
+
+
+## suite 元数据冻结
+
+当 benchmark family 已经明确包含 `llm / vlm / agent` 三条 suite，但只有一条 suite 已真正在 CRG 主线 continualized 时，suite-level metadata 不应继续只停留在项目侧文档。当前代码侧已新增 `continual_reasoning_gym/core/suites.py` 作为 family-owned suite metadata 冻结层，用来表达：
+
+- `suite_id` / `implementation_state`
+- `external_code_root` / `external_code_root_kind`
+- `bridge_module`
+- `eval_reference_root`（例如 `VisuLogic-Eval`）
+- suite task groups 与首批 continual wave 的 selected/deferred 边界
+
+当前 agent suite 已在这层明确冻结第一波 task groups：`web_navigation / deep_search / scientific_tasks`，并把 `digital_games / embodied_tasks` 保留为 external-root 已支持但 deferred 的 group。
