@@ -51,6 +51,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_family_result_payload',
     ),
+    'build_agent_suite_lane_manifest': (
+        'continual_reasoning_gym.integration.agent_suite_lane',
+        'build_agent_suite_lane_manifest',
+    ),
     'build_agent_stage_end_eval_payload': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_stage_end_eval_payload',
@@ -75,13 +79,25 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_stage_specs',
     ),
+    'extract_agent_stage_metrics': (
+        'continual_reasoning_gym.integration.agent_suite_extractors',
+        'extract_agent_stage_metrics',
+    ),
     'load_agent_rollout_records': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'load_agent_rollout_records',
     ),
+    'materialize_agent_suite_lane': (
+        'continual_reasoning_gym.integration.agent_suite_lane',
+        'materialize_agent_suite_lane',
+    ),
     'resolve_agent_rollout_step_dirs': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'resolve_agent_rollout_step_dirs',
+    ),
+    'resolve_agent_stage_extractor_spec': (
+        'continual_reasoning_gym.integration.agent_suite_extractors',
+        'resolve_agent_stage_extractor_spec',
     ),
     'summarize_agent_rollout_records': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
@@ -106,6 +122,10 @@ EXPORT_MAP = {
     'AgentEvalSummary': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'AgentEvalSummary',
+    ),
+    'AgentStageExtractorSpec': (
+        'continual_reasoning_gym.integration.agent_suite_extractors',
+        'AgentStageExtractorSpec',
     ),
     'remap_path_into_repo': (
         'continual_reasoning_gym.integration.runtime_paths',

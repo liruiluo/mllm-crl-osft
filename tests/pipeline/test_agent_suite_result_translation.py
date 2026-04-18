@@ -17,6 +17,10 @@ from continual_reasoning_gym.integration.agent_suite_bridge import (
     summarize_agent_rollout_records,
     write_agent_family_result_outputs,
 )
+from continual_reasoning_gym.integration.agent_suite_extractors import (
+    extract_agent_stage_metrics,
+    resolve_agent_stage_extractor_spec,
+)
 
 
 class AgentSuiteResultTranslationTest(unittest.TestCase):
@@ -203,6 +207,73 @@ class AgentSuiteResultTranslationTest(unittest.TestCase):
             self.assertAlmostEqual(payload['trajectory_reward'], 0.6)
             self.assertEqual(payload['seen_task_scores'], {'web_navigation': 0.8})
             self.assertEqual(payload['eval_summary']['sample_count'], 1)
+            self.assertEqual(
+                payload['extractor_id'],
+                'webarena_stage_metrics_v1',
+            )
+            self.assertEqual(
+                payload['task_specific_metrics']['category_axis'],
+                'navigation_subtasks',
+            )
+            self.assertAlmostEqual(
+                payload['task_specific_metrics']['workflow_signals'][
+                    'mean_navigation_turns'
+                ],
+                1.5,
+            )
+
+    def test_stage_specific_metric_extractors_are_frozen_per_stage(self) -> None:
+        eval_summary = parse_agent_generation_eval_log(
+            _write_temp_eval_log(
+                '\n'.join([
+                    'Avg@1: 0.44',
+                    'Pass@1: 0.72',
+                    'Category: alpha',
+                    'Avg@1: 0.40',
+                    'Pass@1: 0.60',
+                ])
+            )
+        )
+        rollout_summary = {
+            'num_records': 2.0,
+            'mean_reward': 0.33,
+            'max_reward': 0.5,
+            'min_reward': 0.16,
+            'mean_conversation_turns': 7.0,
+        }
+        web_metrics = extract_agent_stage_metrics(
+            stage_id='web_navigation',
+            eval_summary=eval_summary,
+            rollout_summary=rollout_summary,
+        )
+        search_metrics = extract_agent_stage_metrics(
+            stage_id='deep_search',
+            eval_summary=eval_summary,
+            rollout_summary=rollout_summary,
+        )
+        science_metrics = extract_agent_stage_metrics(
+            stage_id='scientific_tasks',
+            eval_summary=eval_summary,
+            rollout_summary=rollout_summary,
+        )
+        self.assertEqual(
+            resolve_agent_stage_extractor_spec('web_navigation').extractor_id,
+            'webarena_stage_metrics_v1',
+        )
+        self.assertEqual(
+            web_metrics['task_specific_metrics']['category_axis'],
+            'navigation_subtasks',
+        )
+        self.assertEqual(
+            search_metrics['task_specific_metrics']['workflow_signals'][
+                'mean_search_turns'
+            ],
+            7.0,
+        )
+        self.assertEqual(
+            science_metrics['task_specific_metrics']['category_axis'],
+            'science_subtasks',
+        )
 
     def test_write_agent_family_result_outputs_writes_payload_and_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -230,3 +301,14 @@ class AgentSuiteResultTranslationTest(unittest.TestCase):
                 json.loads(summary.read_text(encoding='utf-8')),
                 payload['summary'],
             )
+
+
+def _write_temp_eval_log(content: str) -> Path:
+    tempdir = tempfile.TemporaryDirectory()
+    path = Path(tempdir.name) / 'generation.log'
+    path.write_text(content, encoding='utf-8')
+    _TEMP_DIRS.append(tempdir)
+    return path
+
+
+_TEMP_DIRS: list[tempfile.TemporaryDirectory[str]] = []

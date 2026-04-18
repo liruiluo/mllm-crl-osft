@@ -15,12 +15,14 @@
 - `prepare_canonical500_matrix.py`
 - `prepare_external_base_ability_run.py`
 - `prepare_lm_eval_harness_external_eval.py`
+- `prepare_agent_suite_lane.py`
 
 ### `run/`
 - `run_external_base_ability_followup.py`
 - `run_external_checkpoint_exports.py`
 - `run_lm_eval_harness_external_eval.py`
 - `train_method_adapter.py`
+- `materialize_agent_suite_lane.py`
 
 ### `eval/`
 - `evaluate_checkpoint_cl.py`
@@ -34,6 +36,8 @@
 - `normalize_external_base_ability.py`
 - `build_external_base_ability_payload.py`
 - `materialize_lm_eval_harness_external_base_ability.py`
+- `materialize_agent_stage_payload.py`
+- `materialize_agent_family_result.py`
 
 ### `audit/`
 - `audit_canonical500_matrix.py`

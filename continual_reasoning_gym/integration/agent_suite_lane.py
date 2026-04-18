@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+
+from continual_reasoning_gym.integration.agent_suite_bridge import (
+    build_agent_stage_end_eval_payload_from_artifacts,
+    build_agent_suite_stage_specs,
+    write_agent_family_result_outputs,
+)
+
+
+@dataclass(frozen=True)
+class AgentSuiteLaneStage:
+    stage_id: str
+    title: str
+    external_task_name: str
+    train_script_path: Path
+    eval_script_path: Path
+    artifact_root: Path
+    eval_log_path: Path
+    rollout_log_dir: Path
+    stage_payload_path: Path
+    current_stage_metric: str
+    workflow_quality_metric: str
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            'stage_id': self.stage_id,
+            'title': self.title,
+            'external_task_name': self.external_task_name,
+            'train_script_path': str(self.train_script_path),
+            'eval_script_path': str(self.eval_script_path),
+            'artifact_root': str(self.artifact_root),
+            'eval_log_path': str(self.eval_log_path),
+            'rollout_log_dir': str(self.rollout_log_dir),
+            'stage_payload_path': str(self.stage_payload_path),
+            'current_stage_metric': self.current_stage_metric,
+            'workflow_quality_metric': self.workflow_quality_metric,
+            'eval_log_capture_hint': (
+                f'bash {self.eval_script_path} > {self.eval_log_path} 2>&1'
+            ),
+        }
+
+
+def build_agent_suite_lane_manifest(
+    *,
+    agent_root: Path,
+    output_root: Path,
+) -> dict[str, object]:
+    agent_root = agent_root.resolve()
+    output_root = output_root.resolve()
+    stage_payload_root = output_root / 'stage_payloads'
+    stage_specs = build_agent_suite_stage_specs()
+    stages: list[AgentSuiteLaneStage] = []
+    for stage in stage_specs:
+        if len(stage.external_task_names) != 1:
+            raise ValueError(
+                'agent suite first-wave stages must map to exactly one '
+                f'external task name, got {stage.external_task_names!r}'
+            )
+        task_name = stage.external_task_names[0]
+        train_script_path = (
+            agent_root
+            / 'examples'
+            / 'train'
+            / 'AgentGym-RL'
+            / f'{task_name}_train.sh'
+        )
+        eval_script_path = (
+            agent_root / 'examples' / 'eval' / f'{task_name}_eval.sh'
+        )
+        if not train_script_path.is_file():
+            raise FileNotFoundError(
+                f'missing agent train script for {stage.stage_id}: '
+                f'{train_script_path}'
+            )
+        if not eval_script_path.is_file():
+            raise FileNotFoundError(
+                f'missing agent eval script for {stage.stage_id}: '
+                f'{eval_script_path}'
+            )
+        artifact_root = output_root / stage.stage_id
+        stages.append(
+            AgentSuiteLaneStage(
+                stage_id=stage.stage_id,
+                title=stage.title,
+                external_task_name=task_name,
+                train_script_path=train_script_path,
+                eval_script_path=eval_script_path,
+                artifact_root=artifact_root,
+                eval_log_path=artifact_root / 'generation.log',
+                rollout_log_dir=artifact_root / 'executer_logs',
+                stage_payload_path=stage_payload_root / f'{stage.stage_id}.json',
+                current_stage_metric='pass_at_n',
+                workflow_quality_metric='avg_at_n',
+            )
+        )
+
+    family_result_path = output_root / 'family' / 'benchmark_result.json'
+    family_summary_path = output_root / 'family' / 'benchmark_summary.json'
+    manifest = {
+        'suite_id': 'agent',
+        'source_format': 'agent_suite_lane_manifest_v1',
+        'agent_root': str(agent_root),
+        'output_root': str(output_root),
+        'stage_order': [stage.stage_id for stage in stages],
+        'stages': [stage.as_dict() for stage in stages],
+        'family_result_path': str(family_result_path),
+        'family_summary_path': str(family_summary_path),
+    }
+    return manifest
+
+
+def write_agent_suite_lane_manifest(
+    manifest: dict[str, object],
+    output_path: Path,
+) -> dict[str, object]:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
+        encoding='utf-8',
+    )
+    return manifest
+
+
+def materialize_agent_suite_lane(
+    manifest: dict[str, object],
+) -> dict[str, object]:
+    if manifest.get('source_format') != 'agent_suite_lane_manifest_v1':
+        raise ValueError(
+            'expected agent_suite_lane_manifest_v1, got '
+            f'{manifest.get("source_format")!r}'
+        )
+    stage_payloads: list[dict[str, object]] = []
+    seen_task_scores: dict[str, float] = {}
+    for stage in list(manifest['stages']):
+        if not isinstance(stage, dict):
+            raise TypeError(f'expected stage mapping, got {type(stage)!r}')
+        stage_payload = build_agent_stage_end_eval_payload_from_artifacts(
+            stage_id=str(stage['stage_id']),
+            rollout_log_dir=Path(str(stage['rollout_log_dir'])),
+            eval_log_path=Path(str(stage['eval_log_path'])),
+            seen_task_scores=seen_task_scores,
+            current_stage_metric=str(stage['current_stage_metric']),
+            workflow_quality_metric=str(stage['workflow_quality_metric']),
+        )
+        stage_payload_path = Path(str(stage['stage_payload_path']))
+        stage_payload_path.parent.mkdir(parents=True, exist_ok=True)
+        stage_payload_path.write_text(
+            json.dumps(stage_payload, ensure_ascii=False, indent=2) + '\n',
+            encoding='utf-8',
+        )
+        seen_task_scores.update(
+            {
+                str(task_name): float(score)
+                for task_name, score in dict(
+                    stage_payload['seen_task_scores']
+                ).items()
+            }
+        )
+        stage_payloads.append(stage_payload)
+
+    family_result = write_agent_family_result_outputs(
+        stage_payloads,
+        normalized_output_path=Path(str(manifest['family_result_path'])),
+        summary_output_path=Path(str(manifest['family_summary_path'])),
+    )
+    return {
+        'manifest': manifest,
+        'stage_payloads': stage_payloads,
+        'family_result': family_result,
+    }

@@ -38,6 +38,11 @@ CASES = (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_bridge_payload',
     ),
+    (
+        'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.agent_suite_lane',
+        'build_agent_suite_lane_manifest',
+    ),
 )
 
 

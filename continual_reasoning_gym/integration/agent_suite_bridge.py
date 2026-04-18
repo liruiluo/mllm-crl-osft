@@ -13,6 +13,9 @@ from continual_reasoning_gym.core.suites import (
     resolve_suite_task_groups,
 )
 from continual_reasoning_gym.evaluation.results import BenchmarkResultBundle
+from continual_reasoning_gym.integration.agent_suite_extractors import (
+    extract_agent_stage_metrics,
+)
 
 
 @dataclass(frozen=True)
@@ -191,25 +194,27 @@ def build_agent_stage_end_eval_payload_from_artifacts(
     workflow_quality_metric: str = 'avg_at_n',
 ) -> dict[str, object]:
     eval_summary = parse_agent_generation_eval_log(eval_log_path)
-    if current_stage_metric not in eval_summary.overall:
-        raise ValueError(
-            f'unknown current_stage_metric={current_stage_metric!r} for '
-            f'{eval_log_path}'
-        )
-    if workflow_quality_metric not in eval_summary.overall:
-        raise ValueError(
-            f'unknown workflow_quality_metric={workflow_quality_metric!r} for '
-            f'{eval_log_path}'
-        )
+    records = load_agent_rollout_records(rollout_log_dir, step_id=step_id)
+    rollout_summary = summarize_agent_rollout_records(records)
+    stage_metrics = extract_agent_stage_metrics(
+        stage_id=stage_id,
+        eval_summary=eval_summary,
+        rollout_summary=rollout_summary,
+        current_task_metric=current_stage_metric,
+        workflow_quality_metric=workflow_quality_metric,
+    )
     normalized_scores = dict(seen_task_scores or {})
-    normalized_scores[stage_id] = float(eval_summary.overall[current_stage_metric])
-    payload = build_agent_stage_end_eval_payload_from_rollout_logs(
+    normalized_scores[stage_id] = float(stage_metrics['current_task_success'])
+    payload = build_agent_stage_end_eval_payload(
         stage_id=stage_id,
         seen_task_scores=normalized_scores,
-        rollout_log_dir=rollout_log_dir,
-        workflow_quality=float(eval_summary.overall[workflow_quality_metric]),
-        step_id=step_id,
+        trajectory_reward=rollout_summary['mean_reward'],
+        workflow_quality=stage_metrics['workflow_quality'],
     )
+    payload['rollout_summary'] = rollout_summary
+    payload['rollout_log_dir'] = str(rollout_log_dir)
+    if step_id is not None:
+        payload['rollout_step_id'] = step_id
     payload['eval_summary'] = {
         'sample_count': eval_summary.sample_count,
         'overall': dict(eval_summary.overall),
@@ -218,8 +223,12 @@ def build_agent_stage_end_eval_payload_from_artifacts(
             for key, value in eval_summary.by_category.items()
         },
     }
-    payload['current_stage_metric'] = current_stage_metric
-    payload['workflow_quality_metric'] = workflow_quality_metric
+    payload['extractor_id'] = str(stage_metrics['extractor_id'])
+    payload['task_specific_metrics'] = stage_metrics['task_specific_metrics']
+    payload['current_stage_metric'] = str(stage_metrics['current_task_metric'])
+    payload['workflow_quality_metric'] = str(
+        stage_metrics['workflow_quality_metric']
+    )
     return payload
 
 

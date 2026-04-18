@@ -87,6 +87,103 @@ class AgentSuiteMaterializeCliTest(unittest.TestCase):
             summary_data = json.loads(summary_out.read_text(encoding='utf-8'))
             self.assertAlmostEqual(summary_data['CurrentTaskSuccessAvg'], 0.75)
 
+    def test_prepare_and_materialize_agent_suite_lane_clis(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            agent_root = root / 'AgentGym-RL'
+            _install_fake_agent_root(agent_root)
+            lane_root = root / 'lane_outputs'
+            manifest_path = root / 'agent_suite_lane.json'
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/prepare/prepare_agent_suite_lane.py'),
+                    '--agent-root', str(agent_root),
+                    '--output-root', str(lane_root),
+                    '--manifest-out', str(manifest_path),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            self.assertEqual(
+                manifest['stage_order'],
+                ['web_navigation', 'deep_search', 'scientific_tasks'],
+            )
+            for stage in manifest['stages']:
+                artifact_root = Path(stage['artifact_root'])
+                artifact_root.mkdir(parents=True, exist_ok=True)
+                Path(stage['eval_log_path']).write_text(
+                    '\n'.join([
+                        'Avg@1: 0.52',
+                        'Pass@1: 0.78',
+                        'Category: focus',
+                        'Avg@1: 0.52',
+                        'Pass@1: 0.78',
+                    ]),
+                    encoding='utf-8',
+                )
+                rollout_dir = Path(stage['rollout_log_dir']) / 'step2'
+                rollout_dir.mkdir(parents=True, exist_ok=True)
+                rollout_dir.joinpath('0.json').write_text(
+                    json.dumps([
+                        {
+                            'item_id': 'x',
+                            'conversations': [{'role': 'user', 'content': 'u'}],
+                            'reward': 0.3,
+                        },
+                        {
+                            'item_id': 'y',
+                            'conversations': [
+                                {'role': 'user', 'content': 'u'},
+                                {'role': 'assistant', 'content': 'v'},
+                            ],
+                            'reward': 0.7,
+                        },
+                    ]),
+                    encoding='utf-8',
+                )
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/run/materialize_agent_suite_lane.py'),
+                    '--manifest', str(manifest_path),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            family_result = json.loads(
+                Path(manifest['family_result_path']).read_text(encoding='utf-8')
+            )
+            self.assertEqual(
+                family_result['performance_matrix'],
+                [
+                    [0.78, None, None],
+                    [0.78, 0.78, None],
+                    [0.78, 0.78, 0.78],
+                ],
+            )
+
+
+def _install_fake_agent_root(agent_root: Path) -> None:
+    for task_name in ('webarena', 'searchqa', 'sciworld'):
+        train_script = (
+            agent_root / 'examples' / 'train' / 'AgentGym-RL' / f'{task_name}_train.sh'
+        )
+        eval_script = agent_root / 'examples' / 'eval' / f'{task_name}_eval.sh'
+        train_script.parent.mkdir(parents=True, exist_ok=True)
+        eval_script.parent.mkdir(parents=True, exist_ok=True)
+        train_script.write_text('#!/usr/bin/env bash\n', encoding='utf-8')
+        eval_script.write_text('#!/usr/bin/env bash\n', encoding='utf-8')
+
 
 if __name__ == '__main__':
     unittest.main()

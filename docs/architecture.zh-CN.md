@@ -243,4 +243,10 @@ Continual Reasoning Gym 主文默认使用：
 
 在这层 suite metadata 冻结之后，agent suite 的 benchmark-owned bridge 还应继续把三件事固定到代码侧：`stage_stream`、`stage_end_eval_payload`、`family_result_payload`。当前这三层 contract 已开始落在 `continual_reasoning_gym/integration/agent_suite_bridge.py`，并由对应 tests 锁住 payload 形状与结果翻译路径。
 此外，这层 bridge 已开始显式对接外部 `AgentGym-RL` rollout 日志形状：当前 concrete 输入面是 `executer_logs/step*/rank.json`（内部记录 `item_id / conversations / reward`），bridge 侧负责把它读成 benchmark-owned summary，再送入 stage-end payload。
+在这条 artifact bridge 之上，当前还补了一层 **task-specific extractor**：`continual_reasoning_gym/integration/agent_suite_extractors.py` 不再把三组任务都压成同一套无名字的通用信号，而是分别冻结 `webarena_stage_metrics_v1 / searchqa_stage_metrics_v1 / sciworld_stage_metrics_v1`，把 category breakdown 与 `mean_*_turns` 这类 workflow signal 以 stage-aware 的方式写回 payload。
+再往上一层，`continual_reasoning_gym/integration/agent_suite_lane.py` 已开始承担 canonical lane glue：它不直接改写 external root，而是冻结 sibling `AgentGym-RL` 的 train/eval 脚本位置、artifact 期望目录、stage payload 落点和 family result 落点，让 agent suite 的第一波 continual lane 至少先有 benchmark-owned manifest，而不是继续靠口头约定。
 在 front-door 层，对应的 repo-owned CLI 现在放在 `tools/metrics/materialize_agent_stage_payload.py` 与 `tools/metrics/materialize_agent_family_result.py`，这样 stage payload / family result materialization 不再需要临时 Python 片段。
+如果要把整个第一波 agent suite lane 跑成一条规范路径，则继续使用：
+
+- `tools/prepare/prepare_agent_suite_lane.py`：先写出 lane manifest
+- `tools/run/materialize_agent_suite_lane.py`：再从 stage artifacts 一次性 materialize 三阶段 payload 与 family result

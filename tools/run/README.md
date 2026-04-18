@@ -7,6 +7,7 @@
 - 包括：
   - 通用 `train_method_adapter.py`（给需要 benchmark-owned runtime context 的 adapter 训练入口用）
   - external followup runner
+  - `materialize_agent_suite_lane.py`（从 prepared lane manifest 一次性 materialize agent suite 三阶段 payload 与 family result）
 
 不放：
 - workspace authoritative queue / deploy / tmux orchestration
