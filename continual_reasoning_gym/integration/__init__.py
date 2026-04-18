@@ -71,6 +71,34 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_stage_end_eval_payload_from_artifacts',
     ),
+    'build_vlm_family_result_payload': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'build_vlm_family_result_payload',
+    ),
+    'build_vlm_stage_end_eval_payload': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'build_vlm_stage_end_eval_payload',
+    ),
+    'build_vlm_suite_bridge_payload': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'build_vlm_suite_bridge_payload',
+    ),
+    'build_vlm_suite_live_contract': (
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'build_vlm_suite_live_contract',
+    ),
+    'build_vlm_suite_stage_stream_payload': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'build_vlm_suite_stage_stream_payload',
+    ),
+    'build_vlm_suite_stage_specs': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'build_vlm_suite_stage_specs',
+    ),
+    'audit_vlm_suite_live_prereqs': (
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'audit_vlm_suite_live_prereqs',
+    ),
     'build_agent_suite_bridge_payload': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_bridge_payload',
@@ -131,6 +159,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'write_agent_family_result_outputs',
     ),
+    'write_vlm_family_result_outputs': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'write_vlm_family_result_outputs',
+    ),
     'AgentSuiteStageSpec': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'AgentSuiteStageSpec',
@@ -150,6 +182,14 @@ EXPORT_MAP = {
     'AgentStageExtractorSpec': (
         'continual_reasoning_gym.integration.agent_suite_extractors',
         'AgentStageExtractorSpec',
+    ),
+    'VlmSuiteStageSpec': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'VlmSuiteStageSpec',
+    ),
+    'VlmSuiteTrainProfileContract': (
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'VlmSuiteTrainProfileContract',
     ),
     'remap_path_into_repo': (
         'continual_reasoning_gym.integration.runtime_paths',

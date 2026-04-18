@@ -272,3 +272,11 @@ Checkpoint-based continual eval 的默认 closure bar 已收成：
 - `tools/run/run_agent_suite_external_eval_stage.py`：运行单个 external eval stage 并回收产物
 - `tools/run/run_agent_suite_external_eval_lane.py`：整条 lane 顺序跑三阶段 external eval，并在末尾可选自动 materialize
 - `tools/run/materialize_agent_suite_lane.py`：若已经有 staged artifacts，再从 stage artifacts 一次性 materialize 三阶段 payload 与 family result
+
+VLM suite 也不应继续停在“只有 external training root + 方案文档”的状态。当前代码侧已经把 first-wave selected domains 冻结到 `core/suites.py`：`quantitative_reasoning / spatial_reasoning / positional_reasoning` 为 selected，`attribute_reasoning / stylistic_reasoning / other` 为 deferred。对应 bridge contract 已落在 `continual_reasoning_gym/integration/vlm_suite_bridge.py`，当前负责：
+
+- 把 selected VLM domains 固定成 benchmark-owned `stage_stream`
+- 把单阶段 `category_scores + seen_task_scores` 翻成统一 `vlm_stage_end_v1` payload
+- 把多阶段 stage payload 合成 family `benchmark_result.json / benchmark_summary.json`
+
+再往 live prerequisite 层推进时，VLM 也不应只留一句“后面再看 VisuLogic”。当前 `continual_reasoning_gym/integration/vlm_suite_live.py` + `tools/audit/audit_vlm_suite_live_prereqs.py` 已专门把本地 `VisuLogic-Train` 的训练脚本、launch wrapper、训练 jsonl、Ray 地址、reward URL，以及 sibling `VisuLogic-Eval` 参考根是否存在，写成 benchmark-owned blocker report。这样 VLM suite 下一步如果卡住，也能先明确是 bridge 还没补，还是 live prerequisites 还没齐。

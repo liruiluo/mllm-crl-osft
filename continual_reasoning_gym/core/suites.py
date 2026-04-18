@@ -42,11 +42,55 @@ SUITE_SPECS = (
         implementation_state='external_training_root_only',
         external_code_root='VisuLogic-Train',
         external_code_root_kind='external_training_root',
-        bridge_module=None,
+        bridge_module='continual_reasoning_gym.integration.vlm_suite_bridge',
         eval_reference_root='VisuLogic-Eval',
         note=(
-            '当前已本地落地训练 root，但 eval 仍在外部参考层；'
-            '后续需通过 benchmark-owned bridge continual 化。'
+            '当前已本地落地训练 root；first-wave 先冻结为 Quantitative / Spatial / Positional '
+            '三组 domain，Attribute / Stylistic / Other 显式 deferred。'
+        ),
+        task_groups=(
+            SuiteTaskGroupSpec(
+                group_id='quantitative_reasoning',
+                title='Quantitative Reasoning',
+                external_task_names=('Quantitative Reasoning',),
+                note='VisuLogic first-wave 保留官方 domain，不做 benchmark-owned regroup。',
+                selected_for_initial_crl_wave=True,
+            ),
+            SuiteTaskGroupSpec(
+                group_id='spatial_reasoning',
+                title='Spatial Reasoning',
+                external_task_names=('Spatial Reasoning',),
+                note='VisuLogic first-wave 保留官方 domain，不做 benchmark-owned regroup。',
+                selected_for_initial_crl_wave=True,
+            ),
+            SuiteTaskGroupSpec(
+                group_id='positional_reasoning',
+                title='Positional Reasoning',
+                external_task_names=('Positional Reasoning',),
+                note='若 first-wave 可承受 3 个 domain，则优先把 Positional 作为第三个 domain。',
+                selected_for_initial_crl_wave=True,
+            ),
+            SuiteTaskGroupSpec(
+                group_id='attribute_reasoning',
+                title='Attribute Reasoning',
+                external_task_names=('Attribute Reasoning',),
+                note='官方 domain 保留可见，但当前不纳入 VLM first-wave continual 化。',
+                selected_for_initial_crl_wave=False,
+            ),
+            SuiteTaskGroupSpec(
+                group_id='stylistic_reasoning',
+                title='Stylistic Reasoning',
+                external_task_names=('Stylistic Reasoning',),
+                note='官方 domain 保留可见，但当前不纳入 VLM first-wave continual 化。',
+                selected_for_initial_crl_wave=False,
+            ),
+            SuiteTaskGroupSpec(
+                group_id='other',
+                title='Other',
+                external_task_names=('Other',),
+                note='官方 domain 保留可见，但当前作为 deferred residual/stress group。',
+                selected_for_initial_crl_wave=False,
+            ),
         ),
     ),
     SuiteSpec(

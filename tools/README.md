@@ -40,6 +40,7 @@
 - `materialize_lm_eval_harness_external_base_ability.py`
 - `materialize_agent_stage_payload.py`
 - `materialize_agent_family_result.py`
+- `materialize_vlm_family_result.py`
 
 ### `audit/`
 - `audit_canonical500_matrix.py`
@@ -49,6 +50,7 @@
 - `audit_mllm_crl_upstream_sync.py`
 - `audit_agent_suite_lane.py`
 - `audit_agent_suite_live_prereqs.py`
+- `audit_vlm_suite_live_prereqs.py`
 
 ## 不该继续放这里的
 
