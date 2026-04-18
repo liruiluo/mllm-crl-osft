@@ -127,6 +127,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_live',
         'audit_vlm_suite_live_prereqs',
     ),
+    'audit_vlm_suite_remote_handoff': (
+        'continual_reasoning_gym.integration.vlm_suite_remote_handoff',
+        'audit_vlm_suite_remote_handoff',
+    ),
     'audit_vlm_suite_benchmark_data_root': (
         'continual_reasoning_gym.integration.vlm_suite_data',
         'audit_vlm_suite_benchmark_data_root',
@@ -178,6 +182,10 @@ EXPORT_MAP = {
     'audit_agent_suite_live_prereqs': (
         'continual_reasoning_gym.integration.agent_suite_live',
         'audit_agent_suite_live_prereqs',
+    ),
+    'audit_agent_suite_remote_handoff': (
+        'continual_reasoning_gym.integration.agent_suite_remote_handoff',
+        'audit_agent_suite_remote_handoff',
     ),
     'extract_agent_stage_metrics': (
         'continual_reasoning_gym.integration.agent_suite_extractors',

@@ -292,3 +292,13 @@ VLM suite 也不应继续停在“只有 external training root + 方案文档�
 - `tools/run/run_vlm_suite_external_eval_lane.py`
 
 再往 live prerequisite 层推进时，VLM 也不应只留一句“后面再看 VisuLogic”。当前 `continual_reasoning_gym/integration/vlm_suite_live.py` + `tools/audit/audit_vlm_suite_live_prereqs.py` 已专门把本地 `VisuLogic-Train` 的训练脚本、launch wrapper、训练 jsonl、Ray 地址、reward URL，以及 sibling `VisuLogic-Eval` **eval code root** 是否存在，写成 benchmark-owned blocker report。这样 VLM suite 下一步如果卡住，也能先明确是 bridge 还没补，还是 live prerequisites 还没齐。
+
+
+## Multi-suite remote handoff layer
+
+当 VLM / Agent 的 benchmark-owned bridge、lane、materializer 已基本齐备，但远端 8GPU / 8NPU / 4NPU 仍被主线 benchmark 占满时，下一层 closure bar 不是继续在弱本机上硬跑 live lane，而是把 suite runbook 收成可执行的 remote handoff payload。当前对应前门为：
+
+- `tools/audit/audit_vlm_suite_remote_handoff.py`
+- `tools/audit/audit_agent_suite_remote_handoff.py`
+
+它们会冻结 local sync roots、candidate/target host、canonical remote commands、以及 ready-to-run blocker 列表，让 suite 真正处于“等资源窗口释放就能接管”的状态。

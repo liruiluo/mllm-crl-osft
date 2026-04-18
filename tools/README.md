@@ -56,9 +56,11 @@
 - `audit_mllm_crl_upstream_sync.py`
 - `audit_agent_suite_lane.py`
 - `audit_agent_suite_live_prereqs.py`
+- `audit_agent_suite_remote_handoff.py`
 - `audit_vlm_suite_benchmark_data.py`
 - `audit_vlm_suite_train_data.py`
 - `audit_vlm_suite_live_prereqs.py`
+- `audit_vlm_suite_remote_handoff.py`
 - `audit_vlm_suite_lane.py`
 
 ## 不该继续放这里的
@@ -113,3 +115,5 @@
 - `prepare/bootstrap_vlm_suite_train_data.py` / `audit/audit_vlm_suite_train_data.py`：把公开 `VisuLogic-Train` 的 `qwen/internvl` 训练 jsonl 和 `images.zip` 下载/解压成 stable 本地 training-data root，并把 `jsonl + images/` symlink 回 `VisuLogic-Train/examples/visulogic/`，让 VLM live prerequisite 不再卡在训练数据缺失。
 - `run/start_vlm_suite_local_ray_head.py`：把 `VisuLogic-Train/examples/visulogic/train.sh` 的本地 Ray head 启动合同固定成 repo-owned front door；在 Ray 已安装时可直接启动，在 Ray 未安装时至少能提供准确的 canonical command，而不是继续靠 README 复制粘贴。
 - `run/run_vlm_suite_external_eval_stage.py` / `run/run_vlm_suite_external_eval_lane.py`：用 prepared VLM lane manifest 调 `VisuLogic-Eval` 的真 eval 脚本，把 staged `data.jsonl` 跑成 canonical `generation.log` + `eval_output.jsonl`，再可选 materialize family result。
+
+- `audit/audit_vlm_suite_remote_handoff.py` / `audit/audit_agent_suite_remote_handoff.py`：把当前本地 suite roots、benchmark-owned data roots、lane front doors 与 ready-to-run blocker 清单收成可执行的远端 handoff payload，而不是只留在 runbook prose 里。

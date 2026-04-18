@@ -10,3 +10,5 @@
 不放：
 - workspace queue ownership audit
 - host-level deploy / refresh glue
+
+- `audit_vlm_suite_remote_handoff.py` / `audit_agent_suite_remote_handoff.py`：把 suite runbook 里的远端接管步骤收成可执行 handoff payload，显式列出 local sync roots、remote commands、ready-to-run blocker 与建议的 rsync 命令。

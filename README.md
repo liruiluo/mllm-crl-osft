@@ -343,3 +343,5 @@ python tools/audit/audit_mllm_crl_upstream_sync.py \
 - `tools/run/run_agent_suite_external_eval_stage.py`：从 prepared lane manifest 启动单个 external `AgentGym-RL` eval script，把 stdout 捕获到 stage `generation.log`，再把上游 `AgentGym-RL/scripts/executer_logs` 同步回 canonical lane artifact root。
 - `tools/audit/audit_agent_suite_lane.py` / `tools/run/run_agent_suite_external_eval_lane.py`：先做 frozen-order + clean-artifact preflight，再顺序跑完整第一波 agent lane，并在末尾可选自动 materialize family result。
 - `tools/audit/audit_agent_suite_live_prereqs.py`：在真跑 live lane 前，统一审计第一波三组任务的 conda env、数据、模型/ckpt 和 env server reachability，把“为什么还没法真跑”压成明确 blocker 列表。
+
+- 远端 GPU/NPU 都满载时，不要默认在本机弱卡上硬跑 suite live lane。当前推荐先用 `tools/audit/audit_vlm_suite_remote_handoff.py` 与 `tools/audit/audit_agent_suite_remote_handoff.py` 把 VLM / Agent 两条线都收成 ready-to-run handoff payload，等窗口释放后再切远端启动。
