@@ -35,7 +35,11 @@ class VlmSuiteLivePrereqsTest(unittest.TestCase):
                     'http://127.0.0.1:8265',
                     'http://127.0.0.1:5000/get_reward',
                 },
+                ray_cli_probe=lambda: True,
+                ray_python_probe=lambda: True,
             )
+            self.assertTrue(report['ray_cli_available'])
+            self.assertTrue(report['ray_python_available'])
             self.assertTrue(report['ready'])
             self.assertEqual(report['blockers'], [])
 
@@ -100,6 +104,8 @@ def _install_fake_vlm_root(vlm_root: Path) -> None:
         (examples_root / name).write_text(payload + '\n', encoding='utf-8')
     (examples_root / 'visulogic_train_qwen.jsonl').write_text('[]\n', encoding='utf-8')
     (examples_root / 'visulogic_train_internvl.jsonl').write_text('[]\n', encoding='utf-8')
+    (examples_root / 'images').mkdir(parents=True, exist_ok=True)
+    (examples_root / 'images' / '00000.png').write_bytes(b'png')
 
 
 if __name__ == '__main__':

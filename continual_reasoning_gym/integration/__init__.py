@@ -135,6 +135,22 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_data',
         'bootstrap_vlm_suite_benchmark_data_root',
     ),
+    'build_vlm_suite_train_data_contract': (
+        'continual_reasoning_gym.integration.vlm_suite_train_data',
+        'build_vlm_suite_train_data_contract',
+    ),
+    'audit_vlm_suite_train_data_root': (
+        'continual_reasoning_gym.integration.vlm_suite_train_data',
+        'audit_vlm_suite_train_data_root',
+    ),
+    'bootstrap_vlm_suite_train_data_root': (
+        'continual_reasoning_gym.integration.vlm_suite_train_data',
+        'bootstrap_vlm_suite_train_data_root',
+    ),
+    'sync_vlm_suite_train_data_links': (
+        'continual_reasoning_gym.integration.vlm_suite_train_data',
+        'sync_vlm_suite_train_data_links',
+    ),
     'build_agent_suite_bridge_payload': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_bridge_payload',
@@ -246,6 +262,10 @@ EXPORT_MAP = {
     'VlmSuiteBenchmarkDataContract': (
         'continual_reasoning_gym.integration.vlm_suite_data',
         'VlmSuiteBenchmarkDataContract',
+    ),
+    'VlmSuiteTrainDataContract': (
+        'continual_reasoning_gym.integration.vlm_suite_train_data',
+        'VlmSuiteTrainDataContract',
     ),
     'VlmEvalRecord': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',

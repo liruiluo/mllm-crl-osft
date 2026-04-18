@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import importlib.util
 from pathlib import Path
+import shutil
 import socket
 from typing import Callable
 
@@ -16,6 +18,7 @@ class VlmSuiteTrainProfileContract:
     pretrain_model_id: str
     ray_address: str
     reward_url: str
+    images_path: Path
 
 
 def build_vlm_suite_live_contract(
@@ -31,6 +34,7 @@ def build_vlm_suite_live_contract(
             script_path=examples_root / 'rloo_qwen2_5vl7b.sh',
             launch_wrapper_path=examples_root / 'srun_qwen2_5vl7b.sh',
             dataset_path=examples_root / 'visulogic_train_qwen.jsonl',
+            images_path=examples_root / 'images',
             pretrain_model_id='Qwen/Qwen2.5-VL-7B-Instruct',
             ray_address='http://127.0.0.1:8265',
             reward_url='http://127.0.0.1:5000/get_reward',
@@ -41,6 +45,7 @@ def build_vlm_suite_live_contract(
             script_path=examples_root / 'rloo_internvl2_5_38b.sh',
             launch_wrapper_path=examples_root / 'srun_internvl2_5_38b.sh',
             dataset_path=examples_root / 'visulogic_train_internvl.jsonl',
+            images_path=examples_root / 'images',
             pretrain_model_id='OpenGVLab/InternVL2_5-38B',
             ray_address='http://127.0.0.1:8265',
             reward_url='http://127.0.0.1:5000/get_reward',
@@ -53,6 +58,8 @@ def audit_vlm_suite_live_prereqs(
     vlm_root: Path,
     eval_root: Path | None = None,
     addr_probe: Callable[[str], bool] | None = None,
+    ray_cli_probe: Callable[[], bool] | None = None,
+    ray_python_probe: Callable[[], bool] | None = None,
 ) -> dict[str, object]:
     probe = addr_probe or _default_addr_probe
     contracts = build_vlm_suite_live_contract(vlm_root=vlm_root)
@@ -62,12 +69,21 @@ def audit_vlm_suite_live_prereqs(
         else (vlm_root.resolve().parent / 'VisuLogic-Eval')
     )
     eval_root_exists = resolved_eval_root.is_dir()
+    ray_cli_available = (
+        ray_cli_probe() if ray_cli_probe is not None else shutil.which('ray') is not None
+    )
+    ray_python_available = (
+        ray_python_probe()
+        if ray_python_probe is not None
+        else importlib.util.find_spec('ray') is not None
+    )
     profile_reports: list[dict[str, object]] = []
     blockers: list[str] = []
     for contract in contracts:
         script_exists = contract.script_path.is_file()
         launch_wrapper_exists = contract.launch_wrapper_path.is_file()
         dataset_exists = contract.dataset_path.is_file()
+        images_ready = contract.images_path.is_dir()
         ray_reachable = probe(contract.ray_address)
         reward_reachable = probe(contract.reward_url)
         profile_ready = all(
@@ -75,6 +91,7 @@ def audit_vlm_suite_live_prereqs(
                 script_exists,
                 launch_wrapper_exists,
                 dataset_exists,
+                images_ready,
                 ray_reachable,
                 reward_reachable,
             )
@@ -88,6 +105,8 @@ def audit_vlm_suite_live_prereqs(
                 )
             if not dataset_exists:
                 blockers.append(f'{contract.profile_id}:missing_dataset')
+            if not images_ready:
+                blockers.append(f'{contract.profile_id}:missing_train_images')
             if not ray_reachable:
                 blockers.append(f'{contract.profile_id}:ray_unreachable')
             if not reward_reachable:
@@ -99,12 +118,14 @@ def audit_vlm_suite_live_prereqs(
                 'script_path': str(contract.script_path),
                 'launch_wrapper_path': str(contract.launch_wrapper_path),
                 'dataset_path': str(contract.dataset_path),
+                'images_path': str(contract.images_path),
                 'pretrain_model_id': contract.pretrain_model_id,
                 'ray_address': contract.ray_address,
                 'reward_url': contract.reward_url,
                 'script_exists': script_exists,
                 'launch_wrapper_exists': launch_wrapper_exists,
                 'dataset_exists': dataset_exists,
+                'images_ready': images_ready,
                 'ray_reachable': ray_reachable,
                 'reward_reachable': reward_reachable,
                 'ready': profile_ready,
@@ -112,6 +133,10 @@ def audit_vlm_suite_live_prereqs(
         )
     if not eval_root_exists:
         blockers.append('missing_local_eval_reference_root')
+    if not ray_cli_available:
+        blockers.append('missing_ray_cli')
+    if not ray_python_available:
+        blockers.append('missing_ray_python_module')
     return {
         'suite_id': 'vlm',
         'selected_first_wave_stage_ids': [
@@ -126,6 +151,8 @@ def audit_vlm_suite_live_prereqs(
         ],
         'eval_reference_root': str(resolved_eval_root),
         'eval_reference_root_exists': eval_root_exists,
+        'ray_cli_available': ray_cli_available,
+        'ray_python_available': ray_python_available,
         'profiles': profile_reports,
         'ready': eval_root_exists and all(
             bool(report['ready']) for report in profile_reports

@@ -31,7 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             'Audit whether the local VisuLogic training root and optional '
             'VisuLogic-Eval sibling root satisfy the current VLM suite '
-            'first-wave live prerequisites.'
+            'first-wave live prerequisites, including train jsonl/images '
+            'links plus local Ray availability.'
         )
     )
     parser.add_argument('--vlm-root', type=Path, required=True)

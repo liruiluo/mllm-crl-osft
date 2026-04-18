@@ -70,6 +70,11 @@ CASES = (
     ),
     (
         'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.vlm_suite_train_data',
+        'bootstrap_vlm_suite_train_data_root',
+    ),
+    (
+        'continual_reasoning_gym.integration',
         'continual_reasoning_gym.integration.vlm_suite_lane',
         'build_vlm_suite_lane_manifest',
     ),

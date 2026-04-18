@@ -8,6 +8,7 @@
 - 生成 agent suite 第一波 continual lane 的 benchmark-owned manifest
 - 从官方 benchmark dataset root 准备 suite-owned staged `data.jsonl` 输入
 - 从公开 benchmark dataset source bootstrap 本地 data root
+- 从公开 training dataset source bootstrap 本地 training-data root，并把必需 jsonl/images 链回 external training repo
 
 不放：
 - 真正执行训练 / eval 的 CLI
