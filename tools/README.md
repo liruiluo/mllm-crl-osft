@@ -17,6 +17,7 @@
 - `prepare_lm_eval_harness_external_eval.py`
 - `prepare_agent_suite_lane.py`
 - `prepare_vlm_suite_lane.py`
+- `prepare_vlm_suite_stage_inputs.py`
 
 ### `run/`
 - `run_external_base_ability_followup.py`
@@ -103,4 +104,5 @@
 - `example_scripts/`
   - 人直接运行的 shell 启动配方
 
+- `prepare/prepare_vlm_suite_stage_inputs.py`：从官方 `VisuLogic` benchmark data root 的 `data.jsonl + images/` 生成 selected VLM first-wave 三阶段的 benchmark-owned staged `data.jsonl` 输入，并在各 stage artifact root 下挂稳定的 `images/` 入口。
 - `run/run_vlm_suite_external_eval_stage.py` / `run/run_vlm_suite_external_eval_lane.py`：用 prepared VLM lane manifest 调 `VisuLogic-Eval` 的真 eval 脚本，把 staged `data.jsonl` 跑成 canonical `generation.log` + `eval_output.jsonl`，再可选 materialize family result。

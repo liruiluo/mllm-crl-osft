@@ -282,7 +282,7 @@ VLM suite 也不应继续停在“只有 external training root + 方案文档�
 
 当前这条线也不再只停在单文件 materializer。`continual_reasoning_gym/integration/vlm_suite_lane.py` 已把 selected 第一波三阶段的 canonical lane contract 固定下来：为每个 stage 冻结 `eval_output.jsonl` 落点、stage payload 路径和 family result 路径，并提供 lane-level validate / materialize glue。对应 repo-owned front doors 是：
 
-再往前一层，VLM 现在也不再是纯被动文件消费者：lane contract 已把 staged `data.jsonl` / `generation.log` / `eval_output.jsonl` 作为 benchmark-owned 槽位固定下来，并新增 single-stage / whole-lane external eval front doors，可直接调用 `VisuLogic-Eval/evaluation/eval_model.py` 把输出写回 canonical lane root。这样下一阶段剩下的就更明确地是 live prerequisites 与真实数据/模型，不再是“缺 benchmark-owned runner”。
+再往前一层，VLM 现在也不再是纯被动文件消费者：lane contract 已把 staged `data.jsonl` / `images/` / `generation.log` / `eval_output.jsonl` 作为 benchmark-owned 槽位固定下来，并新增 single-stage / whole-lane external eval front doors，可直接调用 `VisuLogic-Eval/evaluation/eval_model.py` 把输出写回 canonical lane root；同时 `prepare_vlm_suite_stage_inputs.py` 也把官方 benchmark data root 变成 benchmark-owned staged 输入，而不是再手工拆 jsonl。这样下一阶段剩下的就更明确地是 live prerequisites 与真实数据/模型，不再是“缺 benchmark-owned runner”。
 
 - `tools/prepare/prepare_vlm_suite_lane.py`
 - `tools/audit/audit_vlm_suite_lane.py`

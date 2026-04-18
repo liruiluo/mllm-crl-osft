@@ -267,6 +267,93 @@ class VlmSuiteMaterializeCliTest(unittest.TestCase):
                 ],
             )
 
+    def test_prepare_vlm_suite_stage_inputs_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            eval_root = root / 'VisuLogic-Eval'
+            (eval_root / 'evaluation').mkdir(parents=True, exist_ok=True)
+            (eval_root / 'evaluation' / 'eval_model.py').write_text(
+                '#!/usr/bin/env python3\n',
+                encoding='utf-8',
+            )
+            lane_root = root / 'lane_outputs'
+            manifest_path = root / 'vlm_suite_lane.json'
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/prepare/prepare_vlm_suite_lane.py'),
+                    '--eval-root',
+                    str(eval_root),
+                    '--output-root',
+                    str(lane_root),
+                    '--manifest-out',
+                    str(manifest_path),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            source_root = root / 'visulogic_data'
+            images_dir = source_root / 'images'
+            images_dir.mkdir(parents=True, exist_ok=True)
+            for index in range(8):
+                (images_dir / f'{index:05d}.png').write_text('fake-image', encoding='utf-8')
+            source_data = source_root / 'data.jsonl'
+            source_rows = []
+            source_rows.extend(_build_tag_rows('Quantitative Reasoning', 0.75))
+            source_rows.extend(_build_tag_rows('Spatial Reasoning', 0.5))
+            source_rows.extend(_build_tag_rows('Positional Reasoning', 0.25))
+            source_data.write_text(
+                '\n'.join(json.dumps(row, ensure_ascii=False) for row in source_rows) + '\n',
+                encoding='utf-8',
+            )
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/prepare/prepare_vlm_suite_stage_inputs.py'),
+                    '--manifest',
+                    str(manifest_path),
+                    '--source-data',
+                    str(source_data),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertEqual(
+                [stage['sample_count'] for stage in payload['prepared_stages']],
+                [4, 8, 12],
+            )
+
+            audit = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/audit/audit_vlm_suite_lane.py'),
+                    '--manifest',
+                    str(manifest_path),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(audit.returncode, 0, audit.stderr)
+            audit_payload = json.loads(audit.stdout)
+            self.assertTrue(
+                all(bool(stage['stage_images_ready']) for stage in audit_payload['stages'])
+            )
+            self.assertTrue(
+                all(bool(stage['eval_input_exists']) for stage in audit_payload['stages'])
+            )
+
     def test_run_external_eval_stage_and_lane_clis(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -293,6 +380,7 @@ class VlmSuiteMaterializeCliTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
             for stage in manifest['stages']:
+                _install_stage_images_dir(Path(stage['artifact_root']))
                 accuracy = {
                     'Quantitative Reasoning': 0.75,
                     'Spatial Reasoning': 0.5,
@@ -346,6 +434,8 @@ class VlmSuiteMaterializeCliTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             manifest_full = json.loads(manifest_path_full.read_text(encoding='utf-8'))
+            for stage in manifest_full['stages']:
+                _install_stage_images_dir(Path(stage['artifact_root']))
             _write_multi_tag_eval_input(
                 Path(manifest_full['stages'][0]['eval_input_path']),
                 {'Quantitative Reasoning': 0.75},
@@ -467,8 +557,12 @@ def _build_tag_rows(tag: str, accuracy: float) -> list[dict[str, str]]:
                 'tag': tag,
                 'answer': 'A',
                 'extracted_answer': 'A' if index < correct else 'B',
-                'image_path': f'{index:05d}.png',
+                'image_path': f'images/{index:05d}.png',
                 'question': 'q',
             }
         )
     return rows
+
+
+def _install_stage_images_dir(artifact_root: Path) -> None:
+    (artifact_root / 'images').mkdir(parents=True, exist_ok=True)

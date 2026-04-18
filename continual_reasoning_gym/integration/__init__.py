@@ -91,6 +91,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_lane',
         'build_vlm_suite_lane_manifest',
     ),
+    'prepare_vlm_suite_stage_inputs': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'prepare_vlm_suite_stage_inputs',
+    ),
     'build_vlm_suite_live_contract': (
         'continual_reasoning_gym.integration.vlm_suite_live',
         'build_vlm_suite_live_contract',

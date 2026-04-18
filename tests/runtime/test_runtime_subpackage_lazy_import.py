@@ -71,6 +71,11 @@ CASES = (
     (
         'continual_reasoning_gym.integration',
         'continual_reasoning_gym.integration.vlm_suite_lane',
+        'prepare_vlm_suite_stage_inputs',
+    ),
+    (
+        'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.vlm_suite_lane',
         'run_vlm_suite_external_eval_stage',
     ),
     (

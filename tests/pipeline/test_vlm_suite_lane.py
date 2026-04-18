@@ -8,6 +8,7 @@ import unittest
 from continual_reasoning_gym.integration.vlm_suite_lane import (
     build_vlm_suite_lane_manifest,
     materialize_vlm_suite_lane,
+    prepare_vlm_suite_stage_inputs,
     run_vlm_suite_external_eval_lane,
     run_vlm_suite_external_eval_stage,
     validate_vlm_suite_lane_manifest,
@@ -42,6 +43,62 @@ class VlmSuiteLaneTest(unittest.TestCase):
                     'stage_payloads/quantitative_reasoning.json'
                 )
             )
+
+    def test_prepare_stage_inputs_writes_cumulative_stage_data_and_images_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            eval_root = root / 'VisuLogic-Eval'
+            _install_fake_vlm_eval_root(eval_root)
+            output_root = root / 'vlm_lane'
+            manifest = build_vlm_suite_lane_manifest(
+                eval_root=eval_root,
+                output_root=output_root,
+            )
+            source_root = root / 'visulogic_benchmark'
+            source_images_dir = source_root / 'images'
+            source_images_dir.mkdir(parents=True, exist_ok=True)
+            for index in range(8):
+                (source_images_dir / f'{index:05d}.png').write_text(
+                    'fake-image',
+                    encoding='utf-8',
+                )
+            source_data_path = source_root / 'data.jsonl'
+            source_rows: list[dict[str, str]] = []
+            source_rows.extend(_build_tag_rows('Quantitative Reasoning', 0.75))
+            source_rows.extend(_build_tag_rows('Spatial Reasoning', 0.5))
+            source_rows.extend(_build_tag_rows('Positional Reasoning', 0.25))
+            source_data_path.write_text(
+                '\n'.join(json.dumps(row, ensure_ascii=False) for row in source_rows) + '\n',
+                encoding='utf-8',
+            )
+
+            result = prepare_vlm_suite_stage_inputs(
+                manifest,
+                source_data_path=source_data_path,
+            )
+            self.assertEqual(
+                [stage['stage_id'] for stage in result['prepared_stages']],
+                [
+                    'quantitative_reasoning',
+                    'spatial_reasoning',
+                    'positional_reasoning',
+                ],
+            )
+            self.assertEqual(result['prepared_stages'][0]['sample_count'], 4)
+            self.assertEqual(result['prepared_stages'][1]['sample_count'], 8)
+            self.assertEqual(result['prepared_stages'][2]['sample_count'], 12)
+            first_stage = manifest['stages'][0]
+            images_link = Path(first_stage['artifact_root']) / 'images'
+            self.assertTrue(images_link.is_symlink())
+            self.assertEqual(images_link.resolve(), source_images_dir.resolve())
+            stage_rows = [
+                json.loads(line)
+                for line in Path(first_stage['eval_input_path']).read_text(
+                    encoding='utf-8'
+                ).splitlines()
+                if line.strip()
+            ]
+            self.assertEqual({row['tag'] for row in stage_rows}, {'Quantitative Reasoning'})
 
     def test_materialize_lane_chains_seen_task_scores(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -108,6 +165,7 @@ class VlmSuiteLaneTest(unittest.TestCase):
                 output_root=output_root,
             )
             stage = manifest['stages'][0]
+            _install_stage_images_dir(Path(stage['artifact_root']))
             _write_eval_input(
                 Path(stage['eval_input_path']),
                 tag='Quantitative Reasoning',
@@ -150,6 +208,9 @@ class VlmSuiteLaneTest(unittest.TestCase):
             self.assertTrue(
                 all(not bool(stage['eval_input_exists']) for stage in summary['stages'])
             )
+            self.assertTrue(
+                all(not bool(stage['stage_images_ready']) for stage in summary['stages'])
+            )
 
     def test_run_external_eval_lane_runs_all_stages_and_materializes_family_result(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -161,6 +222,8 @@ class VlmSuiteLaneTest(unittest.TestCase):
                 eval_root=eval_root,
                 output_root=output_root,
             )
+            for stage in manifest['stages']:
+                _install_stage_images_dir(Path(stage['artifact_root']))
             _write_multi_tag_eval_input(
                 Path(manifest['stages'][0]['eval_input_path']),
                 {'Quantitative Reasoning': 0.75},
@@ -283,8 +346,13 @@ def _build_tag_rows(tag: str, accuracy: float) -> list[dict[str, str]]:
                 'tag': tag,
                 'answer': 'A',
                 'extracted_answer': 'A' if index < correct else 'B',
-                'image_path': f'{index:05d}.png',
+                'image_path': f'images/{index:05d}.png',
                 'question': 'q',
             }
         )
     return rows
+
+
+def _install_stage_images_dir(artifact_root: Path) -> None:
+    images_dir = artifact_root / 'images'
+    images_dir.mkdir(parents=True, exist_ok=True)

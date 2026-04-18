@@ -39,6 +39,98 @@ class VlmSuiteLaneStage:
         }
 
 
+def prepare_vlm_suite_stage_inputs(
+    manifest: dict[str, object],
+    *,
+    source_data_path: Path,
+    source_images_dir: Path | None = None,
+) -> dict[str, object]:
+    if manifest.get('source_format') != 'vlm_suite_lane_manifest_v1':
+        raise ValueError(
+            'expected vlm_suite_lane_manifest_v1, got '
+            f'{manifest.get("source_format")!r}'
+        )
+    source_data_path = source_data_path.resolve()
+    resolved_source_images_dir = (
+        source_images_dir.resolve()
+        if source_images_dir is not None
+        else source_data_path.resolve().parent / 'images'
+    )
+    if not source_data_path.is_file():
+        raise FileNotFoundError(f'missing VisuLogic source data.jsonl: {source_data_path}')
+    if not resolved_source_images_dir.is_dir():
+        raise FileNotFoundError(
+            f'missing VisuLogic source images dir: {resolved_source_images_dir}'
+        )
+
+    source_rows = _load_vlm_source_rows(source_data_path)
+    rows_by_title = {
+        stage.title: [
+            row
+            for row in source_rows
+            if str(row['tag']) == stage.title
+        ]
+        for stage in build_vlm_suite_stage_specs()
+    }
+    missing_titles = [
+        title
+        for title, rows in rows_by_title.items()
+        if not rows
+    ]
+    if missing_titles:
+        raise ValueError(
+            'VisuLogic source data is missing selected first-wave titles: '
+            f'{missing_titles}'
+        )
+
+    prepared_stages: list[dict[str, object]] = []
+    included_titles: list[str] = []
+    for stage_spec in build_vlm_suite_stage_specs():
+        included_titles.append(stage_spec.title)
+        lane_stage = _resolve_lane_stage(manifest, stage_id=stage_spec.stage_id)
+        artifact_root = Path(str(lane_stage['artifact_root']))
+        eval_input_path = Path(str(lane_stage['eval_input_path']))
+        stage_rows = [
+            row
+            for row in source_rows
+            if str(row['tag']) in included_titles
+        ]
+        if eval_input_path.exists():
+            raise FileExistsError(
+                'eval_input_path already exists; refuse to overwrite staged data: '
+                f'{eval_input_path}'
+            )
+        artifact_root.mkdir(parents=True, exist_ok=True)
+        _ensure_vlm_stage_images_link(
+            stage_images_path=artifact_root / 'images',
+            source_images_dir=resolved_source_images_dir,
+        )
+        eval_input_path.write_text(
+            '\n'.join(json.dumps(row, ensure_ascii=False) for row in stage_rows) + '\n',
+            encoding='utf-8',
+        )
+        prepared_stages.append(
+            {
+                'stage_id': stage_spec.stage_id,
+                'title': stage_spec.title,
+                'included_titles': list(included_titles),
+                'eval_input_path': str(eval_input_path),
+                'image_link_path': str(artifact_root / 'images'),
+                'sample_count': len(stage_rows),
+                'category_counts': {
+                    title: len(rows_by_title[title])
+                    for title in included_titles
+                },
+            }
+        )
+    return {
+        'suite_id': 'vlm',
+        'source_data_path': str(source_data_path),
+        'source_images_dir': str(resolved_source_images_dir),
+        'prepared_stages': prepared_stages,
+    }
+
+
 def build_vlm_suite_lane_manifest(
     *,
     eval_root: Path,
@@ -110,23 +202,34 @@ def validate_vlm_suite_lane_manifest(
     for stage_id in stage_order:
         stage = _resolve_lane_stage(manifest, stage_id=stage_id)
         eval_script_path = Path(str(stage['eval_script_path']))
+        artifact_root = Path(str(stage['artifact_root']))
         eval_input_path = Path(str(stage['eval_input_path']))
         eval_output_path = Path(str(stage['eval_output_path']))
         eval_log_path = Path(str(stage['eval_log_path']))
         stage_payload_path = Path(str(stage['stage_payload_path']))
+        stage_images_path = artifact_root / 'images'
+        eval_input_row_count = (
+            _count_jsonl_rows(eval_input_path)
+            if eval_input_path.is_file()
+            else None
+        )
         stage_summaries.append(
             {
                 'stage_id': stage_id,
-                'artifact_root': str(Path(str(stage['artifact_root']))),
+                'artifact_root': str(artifact_root),
                 'eval_script_path': str(eval_script_path),
                 'eval_script_exists': eval_script_path.is_file(),
                 'eval_input_exists': eval_input_path.is_file(),
+                'eval_input_row_count': eval_input_row_count,
+                'stage_images_path': str(stage_images_path),
+                'stage_images_ready': stage_images_path.is_dir(),
                 'eval_output_exists': eval_output_path.is_file(),
                 'eval_log_exists': eval_log_path.is_file(),
                 'stage_payload_exists': stage_payload_path.exists(),
                 'runnable': (
                     eval_script_path.is_file()
                     and eval_input_path.is_file()
+                    and stage_images_path.is_dir()
                     and not eval_output_path.exists()
                     and not eval_log_path.exists()
                     and not stage_payload_path.exists()
@@ -213,6 +316,7 @@ def run_vlm_suite_external_eval_stage(
     eval_output_path = Path(str(stage['eval_output_path']))
     eval_log_path = Path(str(stage['eval_log_path']))
     stage_payload_path = Path(str(stage['stage_payload_path']))
+    stage_images_path = Path(str(stage['artifact_root'])) / 'images'
 
     if not eval_script_path.is_file():
         raise FileNotFoundError(
@@ -223,6 +327,10 @@ def run_vlm_suite_external_eval_stage(
     if not eval_input_path.is_file():
         raise FileNotFoundError(
             f'missing staged input file for stage_id={stage_id!r}: {eval_input_path}'
+        )
+    if not stage_images_path.is_dir():
+        raise FileNotFoundError(
+            f'missing staged images dir for stage_id={stage_id!r}: {stage_images_path}'
         )
     if eval_output_path.exists():
         raise FileExistsError(
@@ -339,3 +447,49 @@ def _resolve_lane_stage(
         if isinstance(stage, dict) and str(stage.get('stage_id')) == stage_id:
             return stage
     raise ValueError(f'unknown VLM suite lane stage_id: {stage_id!r}')
+
+
+def _load_vlm_source_rows(source_data_path: Path) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw_line in source_data_path.read_text(encoding='utf-8').splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        payload = json.loads(line)
+        if not isinstance(payload, dict):
+            raise TypeError(f'expected dict row in {source_data_path}, got {type(payload)!r}')
+        required_fields = {'tag', 'image_path', 'question', 'answer'}
+        missing_fields = sorted(required_fields.difference(payload))
+        if missing_fields:
+            raise ValueError(
+                f'VisuLogic source row is missing required fields {missing_fields}: {payload}'
+            )
+        rows.append(payload)
+    if not rows:
+        raise ValueError(f'no source rows found in {source_data_path}')
+    return rows
+
+
+def _ensure_vlm_stage_images_link(
+    *,
+    stage_images_path: Path,
+    source_images_dir: Path,
+) -> None:
+    if stage_images_path.is_symlink():
+        if stage_images_path.resolve() != source_images_dir.resolve():
+            raise FileExistsError(
+                'stage images symlink points to a different source dir: '
+                f'{stage_images_path} -> {stage_images_path.resolve()}'
+            )
+        return
+    if stage_images_path.exists():
+        if stage_images_path.resolve() != source_images_dir.resolve():
+            raise FileExistsError(
+                f'stage images path already exists and is not the expected dir: {stage_images_path}'
+            )
+        return
+    stage_images_path.symlink_to(source_images_dir.resolve(), target_is_directory=True)
+
+
+def _count_jsonl_rows(path: Path) -> int:
+    return sum(1 for line in path.read_text(encoding='utf-8').splitlines() if line.strip())
