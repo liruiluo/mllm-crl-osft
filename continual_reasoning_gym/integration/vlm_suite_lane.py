@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import subprocess
+import sys
 
 from continual_reasoning_gym.integration.vlm_suite_bridge import (
     build_vlm_stage_end_eval_payload_from_eval_artifacts,
@@ -18,7 +20,9 @@ class VlmSuiteLaneStage:
     external_task_name: str
     eval_script_path: Path
     artifact_root: Path
+    eval_input_path: Path
     eval_output_path: Path
+    eval_log_path: Path
     stage_payload_path: Path
 
     def as_dict(self) -> dict[str, object]:
@@ -28,7 +32,9 @@ class VlmSuiteLaneStage:
             'external_task_name': self.external_task_name,
             'eval_script_path': str(self.eval_script_path),
             'artifact_root': str(self.artifact_root),
+            'eval_input_path': str(self.eval_input_path),
             'eval_output_path': str(self.eval_output_path),
+            'eval_log_path': str(self.eval_log_path),
             'stage_payload_path': str(self.stage_payload_path),
         }
 
@@ -49,7 +55,9 @@ def build_vlm_suite_lane_manifest(
             external_task_name=stage.external_task_names[0],
             eval_script_path=eval_script_path,
             artifact_root=output_root / stage.stage_id,
+            eval_input_path=output_root / stage.stage_id / 'data.jsonl',
             eval_output_path=(output_root / stage.stage_id / 'eval_output.jsonl'),
+            eval_log_path=(output_root / stage.stage_id / 'generation.log'),
             stage_payload_path=stage_payload_root / f'{stage.stage_id}.json',
         )
         for stage in build_vlm_suite_stage_specs()
@@ -102,7 +110,9 @@ def validate_vlm_suite_lane_manifest(
     for stage_id in stage_order:
         stage = _resolve_lane_stage(manifest, stage_id=stage_id)
         eval_script_path = Path(str(stage['eval_script_path']))
+        eval_input_path = Path(str(stage['eval_input_path']))
         eval_output_path = Path(str(stage['eval_output_path']))
+        eval_log_path = Path(str(stage['eval_log_path']))
         stage_payload_path = Path(str(stage['stage_payload_path']))
         stage_summaries.append(
             {
@@ -110,8 +120,17 @@ def validate_vlm_suite_lane_manifest(
                 'artifact_root': str(Path(str(stage['artifact_root']))),
                 'eval_script_path': str(eval_script_path),
                 'eval_script_exists': eval_script_path.is_file(),
+                'eval_input_exists': eval_input_path.is_file(),
                 'eval_output_exists': eval_output_path.is_file(),
+                'eval_log_exists': eval_log_path.is_file(),
                 'stage_payload_exists': stage_payload_path.exists(),
+                'runnable': (
+                    eval_script_path.is_file()
+                    and eval_input_path.is_file()
+                    and not eval_output_path.exists()
+                    and not eval_log_path.exists()
+                    and not stage_payload_path.exists()
+                ),
                 'materializable': eval_output_path.is_file(),
             }
         )
@@ -120,6 +139,10 @@ def validate_vlm_suite_lane_manifest(
         'output_root': str(manifest['output_root']),
         'stage_order': stage_order,
         'stages': stage_summaries,
+        'runnable': all(
+            bool(stage_summary['runnable'])
+            for stage_summary in stage_summaries
+        ),
         'materializable': all(
             bool(stage_summary['materializable'])
             for stage_summary in stage_summaries
@@ -168,6 +191,141 @@ def materialize_vlm_suite_lane(
         'manifest': manifest,
         'stage_payloads': stage_payloads,
         'family_result': family_result,
+    }
+
+
+def run_vlm_suite_external_eval_stage(
+    manifest: dict[str, object],
+    *,
+    stage_id: str,
+    model_path: str,
+    api_key: str = '',
+    judge_api_key: str = '',
+    base_url: str = '',
+    judge_base_url: str = '',
+    user_prompt: str = '',
+    judge_model_name: str = '',
+) -> dict[str, object]:
+    stage = _resolve_lane_stage(manifest, stage_id=stage_id)
+    eval_root = Path(str(manifest['eval_root']))
+    eval_script_path = Path(str(stage['eval_script_path']))
+    eval_input_path = Path(str(stage['eval_input_path']))
+    eval_output_path = Path(str(stage['eval_output_path']))
+    eval_log_path = Path(str(stage['eval_log_path']))
+    stage_payload_path = Path(str(stage['stage_payload_path']))
+
+    if not eval_script_path.is_file():
+        raise FileNotFoundError(
+            f'missing eval script for stage_id={stage_id!r}: {eval_script_path}'
+        )
+    if not eval_root.is_dir():
+        raise FileNotFoundError(f'missing eval root: {eval_root}')
+    if not eval_input_path.is_file():
+        raise FileNotFoundError(
+            f'missing staged input file for stage_id={stage_id!r}: {eval_input_path}'
+        )
+    if eval_output_path.exists():
+        raise FileExistsError(
+            f'eval_output_path already exists for stage_id={stage_id!r}: {eval_output_path}'
+        )
+    if eval_log_path.exists():
+        raise FileExistsError(
+            f'eval_log_path already exists for stage_id={stage_id!r}: {eval_log_path}'
+        )
+    if stage_payload_path.exists():
+        raise FileExistsError(
+            f'stage_payload_path already exists for stage_id={stage_id!r}: {stage_payload_path}'
+        )
+
+    eval_output_path.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        sys.executable,
+        str(eval_script_path),
+        '--input_file', str(eval_input_path),
+        '--output_file', str(eval_output_path),
+        '--model_path', model_path,
+    ]
+    if api_key:
+        command.extend(['--api_key', api_key])
+    if judge_api_key:
+        command.extend(['--judge_api_key', judge_api_key])
+    if base_url:
+        command.extend(['--base_url', base_url])
+    if judge_base_url:
+        command.extend(['--judge_base_url', judge_base_url])
+    if user_prompt:
+        command.extend(['--user_prompt', user_prompt])
+    if judge_model_name:
+        command.extend(['--judge_model_name', judge_model_name])
+
+    with eval_log_path.open('w', encoding='utf-8') as log_handle:
+        subprocess.run(
+            command,
+            cwd=eval_root,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+
+    return {
+        'stage_id': stage_id,
+        'eval_root': str(eval_root),
+        'eval_input_path': str(eval_input_path),
+        'eval_output_path': str(eval_output_path),
+        'eval_log_path': str(eval_log_path),
+        'model_path': model_path,
+        'command': command,
+    }
+
+
+def run_vlm_suite_external_eval_lane(
+    manifest: dict[str, object],
+    *,
+    model_path: str,
+    materialize_after: bool = True,
+    api_key: str = '',
+    judge_api_key: str = '',
+    base_url: str = '',
+    judge_base_url: str = '',
+    user_prompt: str = '',
+    judge_model_name: str = '',
+) -> dict[str, object]:
+    preflight = validate_vlm_suite_lane_manifest(manifest)
+    blocked_stage_ids = [
+        str(stage_summary['stage_id'])
+        for stage_summary in list(preflight['stages'])
+        if not bool(stage_summary['runnable'])
+    ]
+    if blocked_stage_ids:
+        raise RuntimeError(
+            'VLM suite lane is not runnable from a clean staged-input state; '
+            f'blocked stages: {blocked_stage_ids}'
+        )
+
+    executed_stages = [
+        run_vlm_suite_external_eval_stage(
+            manifest,
+            stage_id=stage_id,
+            model_path=model_path,
+            api_key=api_key,
+            judge_api_key=judge_api_key,
+            base_url=base_url,
+            judge_base_url=judge_base_url,
+            user_prompt=user_prompt,
+            judge_model_name=judge_model_name,
+        )
+        for stage_id in list(manifest['stage_order'])
+    ]
+    materialize_result: dict[str, object] | None = None
+    if materialize_after:
+        materialize_result = materialize_vlm_suite_lane(manifest)
+    return {
+        'preflight': preflight,
+        'executed_stages': executed_stages,
+        'materialized': materialize_after,
+        'family_result_path': str(manifest['family_result_path']),
+        'family_summary_path': str(manifest['family_summary_path']),
+        'materialize_result': materialize_result,
     }
 
 

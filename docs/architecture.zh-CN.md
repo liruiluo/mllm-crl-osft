@@ -282,9 +282,13 @@ VLM suite 也不应继续停在“只有 external training root + 方案文档�
 
 当前这条线也不再只停在单文件 materializer。`continual_reasoning_gym/integration/vlm_suite_lane.py` 已把 selected 第一波三阶段的 canonical lane contract 固定下来：为每个 stage 冻结 `eval_output.jsonl` 落点、stage payload 路径和 family result 路径，并提供 lane-level validate / materialize glue。对应 repo-owned front doors 是：
 
+再往前一层，VLM 现在也不再是纯被动文件消费者：lane contract 已把 staged `data.jsonl` / `generation.log` / `eval_output.jsonl` 作为 benchmark-owned 槽位固定下来，并新增 single-stage / whole-lane external eval front doors，可直接调用 `VisuLogic-Eval/evaluation/eval_model.py` 把输出写回 canonical lane root。这样下一阶段剩下的就更明确地是 live prerequisites 与真实数据/模型，不再是“缺 benchmark-owned runner”。
+
 - `tools/prepare/prepare_vlm_suite_lane.py`
 - `tools/audit/audit_vlm_suite_lane.py`
 - `tools/metrics/materialize_vlm_stage_payload.py`
 - `tools/run/materialize_vlm_suite_lane.py`
+- `tools/run/run_vlm_suite_external_eval_stage.py`
+- `tools/run/run_vlm_suite_external_eval_lane.py`
 
 再往 live prerequisite 层推进时，VLM 也不应只留一句“后面再看 VisuLogic”。当前 `continual_reasoning_gym/integration/vlm_suite_live.py` + `tools/audit/audit_vlm_suite_live_prereqs.py` 已专门把本地 `VisuLogic-Train` 的训练脚本、launch wrapper、训练 jsonl、Ray 地址、reward URL，以及 sibling `VisuLogic-Eval` **eval code root** 是否存在，写成 benchmark-owned blocker report。这样 VLM suite 下一步如果卡住，也能先明确是 bridge 还没补，还是 live prerequisites 还没齐。

@@ -111,6 +111,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_lane',
         'validate_vlm_suite_lane_manifest',
     ),
+    'write_vlm_suite_lane_manifest': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'write_vlm_suite_lane_manifest',
+    ),
     'audit_vlm_suite_live_prereqs': (
         'continual_reasoning_gym.integration.vlm_suite_live',
         'audit_vlm_suite_live_prereqs',
@@ -146,6 +150,14 @@ EXPORT_MAP = {
     'materialize_vlm_suite_lane': (
         'continual_reasoning_gym.integration.vlm_suite_lane',
         'materialize_vlm_suite_lane',
+    ),
+    'run_vlm_suite_external_eval_stage': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'run_vlm_suite_external_eval_stage',
+    ),
+    'run_vlm_suite_external_eval_lane': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'run_vlm_suite_external_eval_lane',
     ),
     'run_agent_suite_external_eval_lane': (
         'continual_reasoning_gym.integration.agent_suite_lane',

@@ -102,3 +102,5 @@
   - repo 内部 Python CLI / tool front doors
 - `example_scripts/`
   - 人直接运行的 shell 启动配方
+
+- `run/run_vlm_suite_external_eval_stage.py` / `run/run_vlm_suite_external_eval_lane.py`：用 prepared VLM lane manifest 调 `VisuLogic-Eval` 的真 eval 脚本，把 staged `data.jsonl` 跑成 canonical `generation.log` + `eval_output.jsonl`，再可选 materialize family result。
