@@ -24,6 +24,7 @@
 - `train_method_adapter.py`
 - `materialize_agent_suite_lane.py`
 - `run_agent_suite_external_eval_stage.py`
+- `run_agent_suite_external_eval_lane.py`
 
 ### `eval/`
 - `evaluate_checkpoint_cl.py`
@@ -46,6 +47,7 @@
 - `audit_live_task_curves.py`
 - `audit_training_progress.py`
 - `audit_mllm_crl_upstream_sync.py`
+- `audit_agent_suite_lane.py`
 
 ## 不该继续放这里的
 

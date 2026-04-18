@@ -313,7 +313,8 @@ python tools/audit/audit_mllm_crl_upstream_sync.py \
 - `continual_reasoning_gym/core/suites.py`：family-owned suite metadata（llm/vlm/agent、external roots、selected/deferred task groups）
 - `continual_reasoning_gym/integration/agent_suite_bridge.py`：agent suite 的 benchmark-owned bridge contract（stage stream、stage-end eval payload、family result translation），并开始对接 `AgentGym-RL` 的 `executer_logs/step*/rank.json` rollout 输出形状。
 - `continual_reasoning_gym/integration/agent_suite_extractors.py`：把 `web_navigation / deep_search / scientific_tasks` 三组任务的 task-specific success/workflow 提取规则冻结到代码里。
-- `continual_reasoning_gym/integration/agent_suite_lane.py`：agent suite 的 canonical lane manifest / materialization glue，负责把 sibling `AgentGym-RL` 的 train/eval 脚本路径、artifact 期望位置、stage payload 与 family result 串起来。
+- `continual_reasoning_gym/integration/agent_suite_lane.py`：agent suite 的 canonical lane manifest / audit / orchestration glue，负责把 sibling `AgentGym-RL` 的 train/eval 脚本路径、artifact 期望位置、stage payload 与 family result 串起来，并提供 whole-lane preflight 与顺序执行入口。
 - `tools/metrics/materialize_agent_stage_payload.py` / `materialize_agent_family_result.py`：agent suite 的 artifact front doors，把 external eval/log 产物直接翻成 CRG stage payload 与 family result。
 - `tools/prepare/prepare_agent_suite_lane.py` / `tools/run/materialize_agent_suite_lane.py`：repo-owned agent suite lane 前门，先冻结 lane manifest，再从 staged artifacts 一次性 materialize 全部阶段结果。
 - `tools/run/run_agent_suite_external_eval_stage.py`：从 prepared lane manifest 启动单个 external `AgentGym-RL` eval script，把 stdout 捕获到 stage `generation.log`，再把上游 `AgentGym-RL/scripts/executer_logs` 同步回 canonical lane artifact root。
+- `tools/audit/audit_agent_suite_lane.py` / `tools/run/run_agent_suite_external_eval_lane.py`：先做 frozen-order + clean-artifact preflight，再顺序跑完整第一波 agent lane，并在末尾可选自动 materialize family result。

@@ -135,6 +135,91 @@ def write_agent_suite_lane_manifest(
     return manifest
 
 
+def validate_agent_suite_lane_manifest(
+    manifest: dict[str, object],
+) -> dict[str, object]:
+    if manifest.get('source_format') != 'agent_suite_lane_manifest_v1':
+        raise ValueError(
+            'expected agent_suite_lane_manifest_v1, got '
+            f'{manifest.get("source_format")!r}'
+        )
+    expected_stage_order = [
+        stage.stage_id
+        for stage in build_agent_suite_stage_specs()
+    ]
+    stage_order = [str(stage_id) for stage_id in list(manifest['stage_order'])]
+    if stage_order != expected_stage_order:
+        raise ValueError(
+            'agent suite lane manifest stage_order drifted from the '
+            'benchmark-owned first-wave order: '
+            f'expected {expected_stage_order!r}, got {stage_order!r}'
+        )
+    stages = list(manifest['stages'])
+    if len(stages) != len(stage_order):
+        raise ValueError(
+            'manifest stage count does not match stage_order: '
+            f'{len(stages)} vs {len(stage_order)}'
+        )
+
+    stage_summaries: list[dict[str, object]] = []
+    for stage_id in stage_order:
+        stage = _resolve_lane_stage(manifest, stage_id=stage_id)
+        train_script_path = Path(str(stage['train_script_path']))
+        eval_script_path = Path(str(stage['eval_script_path']))
+        external_eval_workdir = Path(str(stage['external_eval_workdir']))
+        upstream_rollout_log_dir = Path(str(stage['upstream_rollout_log_dir']))
+        eval_log_path = Path(str(stage['eval_log_path']))
+        rollout_log_dir = Path(str(stage['rollout_log_dir']))
+        stage_payload_path = Path(str(stage['stage_payload_path']))
+        if not train_script_path.is_file():
+            raise FileNotFoundError(
+                f'missing train script for stage_id={stage_id!r}: '
+                f'{train_script_path}'
+            )
+        if not eval_script_path.is_file():
+            raise FileNotFoundError(
+                f'missing eval script for stage_id={stage_id!r}: '
+                f'{eval_script_path}'
+            )
+        if not external_eval_workdir.is_dir():
+            raise FileNotFoundError(
+                f'missing external eval workdir for stage_id={stage_id!r}: '
+                f'{external_eval_workdir}'
+            )
+        eval_log_exists = eval_log_path.exists()
+        rollout_log_exists = rollout_log_dir.exists()
+        upstream_rollout_exists = upstream_rollout_log_dir.exists()
+        stage_summaries.append(
+            {
+                'stage_id': stage_id,
+                'artifact_root': str(Path(str(stage['artifact_root']))),
+                'train_script_path': str(train_script_path),
+                'eval_script_path': str(eval_script_path),
+                'external_eval_workdir': str(external_eval_workdir),
+                'eval_log_exists': eval_log_exists,
+                'rollout_log_exists': rollout_log_exists,
+                'upstream_rollout_exists': upstream_rollout_exists,
+                'stage_payload_exists': stage_payload_path.exists(),
+                'runnable': (
+                    not eval_log_exists
+                    and not rollout_log_exists
+                    and not upstream_rollout_exists
+                ),
+            }
+        )
+
+    return {
+        'suite_id': str(manifest['suite_id']),
+        'output_root': str(manifest['output_root']),
+        'stage_order': stage_order,
+        'stages': stage_summaries,
+        'runnable': all(
+            bool(stage_summary['runnable'])
+            for stage_summary in stage_summaries
+        ),
+    }
+
+
 def materialize_agent_suite_lane(
     manifest: dict[str, object],
 ) -> dict[str, object]:
@@ -181,6 +266,40 @@ def materialize_agent_suite_lane(
         'manifest': manifest,
         'stage_payloads': stage_payloads,
         'family_result': family_result,
+    }
+
+
+def run_agent_suite_external_eval_lane(
+    manifest: dict[str, object],
+    *,
+    materialize_after: bool = True,
+) -> dict[str, object]:
+    preflight = validate_agent_suite_lane_manifest(manifest)
+    blocked_stage_ids = [
+        str(stage_summary['stage_id'])
+        for stage_summary in list(preflight['stages'])
+        if not bool(stage_summary['runnable'])
+    ]
+    if blocked_stage_ids:
+        raise RuntimeError(
+            'agent suite lane is not runnable from a clean artifact state; '
+            f'blocked stages: {blocked_stage_ids}'
+        )
+
+    executed_stages = [
+        run_agent_suite_external_eval_stage(manifest, stage_id=stage_id)
+        for stage_id in list(manifest['stage_order'])
+    ]
+    materialize_result: dict[str, object] | None = None
+    if materialize_after:
+        materialize_result = materialize_agent_suite_lane(manifest)
+    return {
+        'preflight': preflight,
+        'executed_stages': executed_stages,
+        'materialized': materialize_after,
+        'family_result_path': str(manifest['family_result_path']),
+        'family_summary_path': str(manifest['family_summary_path']),
+        'materialize_result': materialize_result,
     }
 
 

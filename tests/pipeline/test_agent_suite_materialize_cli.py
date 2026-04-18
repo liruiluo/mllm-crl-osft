@@ -219,6 +219,67 @@ class AgentSuiteMaterializeCliTest(unittest.TestCase):
                 Path(stage['upstream_rollout_log_dir']).exists()
             )
 
+    def test_audit_and_run_external_eval_lane_clis(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            agent_root = root / 'AgentGym-RL'
+            _install_fake_agent_root(
+                agent_root,
+                eval_script_mode='emit_realistic_artifacts',
+            )
+            lane_root = root / 'lane_outputs'
+            manifest_path = root / 'agent_suite_lane.json'
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/prepare/prepare_agent_suite_lane.py'),
+                    '--agent-root', str(agent_root),
+                    '--output-root', str(lane_root),
+                    '--manifest-out', str(manifest_path),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/audit/audit_agent_suite_lane.py'),
+                    '--manifest', str(manifest_path),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            audit_data = json.loads(result.stdout)
+            self.assertTrue(audit_data['runnable'])
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/run/run_agent_suite_external_eval_lane.py'),
+                    '--manifest', str(manifest_path),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            run_data = json.loads(result.stdout)
+            self.assertTrue(run_data['materialized'])
+            self.assertEqual(
+                [stage['stage_id'] for stage in run_data['executed_stages']],
+                ['web_navigation', 'deep_search', 'scientific_tasks'],
+            )
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            self.assertTrue(Path(manifest['family_result_path']).is_file())
+
 
 def _install_fake_agent_root(
     agent_root: Path,

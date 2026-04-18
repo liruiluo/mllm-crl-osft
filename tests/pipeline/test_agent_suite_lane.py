@@ -8,7 +8,9 @@ import unittest
 from continual_reasoning_gym.integration.agent_suite_lane import (
     build_agent_suite_lane_manifest,
     materialize_agent_suite_lane,
+    run_agent_suite_external_eval_lane,
     run_agent_suite_external_eval_stage,
+    validate_agent_suite_lane_manifest,
 )
 
 
@@ -122,6 +124,64 @@ class AgentSuiteLaneTest(unittest.TestCase):
                 (
                     agent_root / 'AgentGym-RL' / 'scripts' / 'executer_logs'
                 ).exists()
+            )
+
+    def test_validate_lane_manifest_reports_clean_runnable_slots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            agent_root = root / 'AgentGym-RL'
+            _install_fake_agent_root(agent_root)
+            output_root = root / 'agent_lane'
+            manifest = build_agent_suite_lane_manifest(
+                agent_root=agent_root,
+                output_root=output_root,
+            )
+            summary = validate_agent_suite_lane_manifest(manifest)
+            self.assertTrue(summary['runnable'])
+            self.assertEqual(
+                [stage['stage_id'] for stage in summary['stages']],
+                ['web_navigation', 'deep_search', 'scientific_tasks'],
+            )
+            self.assertTrue(
+                all(bool(stage['runnable']) for stage in summary['stages'])
+            )
+
+    def test_run_external_eval_lane_runs_all_stages_and_materializes_family_result(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            agent_root = root / 'AgentGym-RL'
+            _install_fake_agent_root(
+                agent_root,
+                eval_script_mode='emit_realistic_artifacts',
+            )
+            output_root = root / 'agent_lane'
+            manifest = build_agent_suite_lane_manifest(
+                agent_root=agent_root,
+                output_root=output_root,
+            )
+            result = run_agent_suite_external_eval_lane(manifest)
+            self.assertTrue(result['materialized'])
+            self.assertEqual(
+                [stage['stage_id'] for stage in result['executed_stages']],
+                ['web_navigation', 'deep_search', 'scientific_tasks'],
+            )
+            self.assertTrue(
+                Path(str(manifest['family_result_path'])).is_file()
+            )
+            family_result = json.loads(
+                Path(str(manifest['family_result_path'])).read_text(
+                    encoding='utf-8'
+                )
+            )
+            self.assertEqual(
+                family_result['performance_matrix'],
+                [
+                    [0.75, None, None],
+                    [0.75, 0.75, None],
+                    [0.75, 0.75, 0.75],
+                ],
             )
 
 

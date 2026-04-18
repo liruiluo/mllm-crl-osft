@@ -45,6 +45,11 @@ CASES = (
     ),
     (
         'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.agent_suite_lane',
+        'run_agent_suite_external_eval_lane',
+    ),
+    (
+        'continual_reasoning_gym.integration',
         'continual_reasoning_gym.integration.agent_suite_extractors',
         'resolve_agent_stage_extractor_spec',
     ),
