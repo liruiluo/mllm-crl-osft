@@ -8,6 +8,7 @@
   - 通用 `train_method_adapter.py`（给需要 benchmark-owned runtime context 的 adapter 训练入口用）
   - external followup runner
   - `materialize_agent_suite_lane.py`（从 prepared lane manifest 一次性 materialize agent suite 三阶段 payload 与 family result）
+  - `run_agent_suite_external_eval_stage.py`（按 lane manifest 启动单个 external AgentGym-RL eval stage，并把 stdout/rollout 产物收回 canonical lane 根）
 
 不放：
 - workspace authoritative queue / deploy / tmux orchestration

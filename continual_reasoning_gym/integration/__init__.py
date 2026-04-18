@@ -91,6 +91,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_lane',
         'materialize_agent_suite_lane',
     ),
+    'run_agent_suite_external_eval_stage': (
+        'continual_reasoning_gym.integration.agent_suite_lane',
+        'run_agent_suite_external_eval_stage',
+    ),
     'resolve_agent_rollout_step_dirs': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'resolve_agent_rollout_step_dirs',

@@ -172,17 +172,88 @@ class AgentSuiteMaterializeCliTest(unittest.TestCase):
                 ],
             )
 
+    def test_run_external_eval_stage_cli_syncs_upstream_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            agent_root = root / 'AgentGym-RL'
+            _install_fake_agent_root(
+                agent_root,
+                eval_script_mode='emit_realistic_artifacts',
+            )
+            lane_root = root / 'lane_outputs'
+            manifest_path = root / 'agent_suite_lane.json'
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/prepare/prepare_agent_suite_lane.py'),
+                    '--agent-root', str(agent_root),
+                    '--output-root', str(lane_root),
+                    '--manifest-out', str(manifest_path),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/run/run_agent_suite_external_eval_stage.py'),
+                    '--manifest', str(manifest_path),
+                    '--stage-id', 'web_navigation',
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            stage = manifest['stages'][0]
+            self.assertTrue(Path(stage['eval_log_path']).is_file())
+            self.assertTrue(
+                (Path(stage['rollout_log_dir']) / 'step1' / '0.json').is_file()
+            )
+            self.assertFalse(
+                Path(stage['upstream_rollout_log_dir']).exists()
+            )
 
-def _install_fake_agent_root(agent_root: Path) -> None:
+
+def _install_fake_agent_root(
+    agent_root: Path,
+    *,
+    eval_script_mode: str = 'placeholder',
+) -> None:
     for task_name in ('webarena', 'searchqa', 'sciworld'):
         train_script = (
             agent_root / 'examples' / 'train' / 'AgentGym-RL' / f'{task_name}_train.sh'
         )
         eval_script = agent_root / 'examples' / 'eval' / f'{task_name}_eval.sh'
+        nested_scripts_root = agent_root / 'AgentGym-RL' / 'scripts'
         train_script.parent.mkdir(parents=True, exist_ok=True)
         eval_script.parent.mkdir(parents=True, exist_ok=True)
+        nested_scripts_root.mkdir(parents=True, exist_ok=True)
         train_script.write_text('#!/usr/bin/env bash\n', encoding='utf-8')
-        eval_script.write_text('#!/usr/bin/env bash\n', encoding='utf-8')
+        if eval_script_mode == 'emit_realistic_artifacts':
+            eval_script.write_text(
+                '\n'.join([
+                    '#!/usr/bin/env bash',
+                    'set -euo pipefail',
+                    'mkdir -p AgentGym-RL/scripts/executer_logs/step1',
+                    'cat > AgentGym-RL/scripts/executer_logs/step1/0.json <<\'EOF\'',
+                    '[{"item_id":"x","conversations":[{"role":"user","content":"u"}],"reward":0.2},{"item_id":"y","conversations":[{"role":"user","content":"u"},{"role":"assistant","content":"v"}],"reward":0.8}]',
+                    'EOF',
+                    'echo "Avg@1: 0.50"',
+                    'echo "Pass@1: 0.75"',
+                    'echo "Category: focus"',
+                    'echo "Avg@1: 0.50"',
+                    'echo "Pass@1: 0.75"',
+                ]) + '\n',
+                encoding='utf-8',
+            )
+        else:
+            eval_script.write_text('#!/usr/bin/env bash\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

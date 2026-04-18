@@ -316,3 +316,4 @@ python tools/audit/audit_mllm_crl_upstream_sync.py \
 - `continual_reasoning_gym/integration/agent_suite_lane.py`：agent suite 的 canonical lane manifest / materialization glue，负责把 sibling `AgentGym-RL` 的 train/eval 脚本路径、artifact 期望位置、stage payload 与 family result 串起来。
 - `tools/metrics/materialize_agent_stage_payload.py` / `materialize_agent_family_result.py`：agent suite 的 artifact front doors，把 external eval/log 产物直接翻成 CRG stage payload 与 family result。
 - `tools/prepare/prepare_agent_suite_lane.py` / `tools/run/materialize_agent_suite_lane.py`：repo-owned agent suite lane 前门，先冻结 lane manifest，再从 staged artifacts 一次性 materialize 全部阶段结果。
+- `tools/run/run_agent_suite_external_eval_stage.py`：从 prepared lane manifest 启动单个 external `AgentGym-RL` eval script，把 stdout 捕获到 stage `generation.log`，再把上游 `AgentGym-RL/scripts/executer_logs` 同步回 canonical lane artifact root。

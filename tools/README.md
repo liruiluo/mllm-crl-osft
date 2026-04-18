@@ -23,6 +23,7 @@
 - `run_lm_eval_harness_external_eval.py`
 - `train_method_adapter.py`
 - `materialize_agent_suite_lane.py`
+- `run_agent_suite_external_eval_stage.py`
 
 ### `eval/`
 - `evaluate_checkpoint_cl.py`

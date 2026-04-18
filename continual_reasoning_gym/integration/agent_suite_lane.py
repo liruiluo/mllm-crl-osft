@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import shutil
+import subprocess
 
 from continual_reasoning_gym.integration.agent_suite_bridge import (
     build_agent_stage_end_eval_payload_from_artifacts,
@@ -18,6 +20,8 @@ class AgentSuiteLaneStage:
     external_task_name: str
     train_script_path: Path
     eval_script_path: Path
+    external_eval_workdir: Path
+    upstream_rollout_log_dir: Path
     artifact_root: Path
     eval_log_path: Path
     rollout_log_dir: Path
@@ -32,6 +36,8 @@ class AgentSuiteLaneStage:
             'external_task_name': self.external_task_name,
             'train_script_path': str(self.train_script_path),
             'eval_script_path': str(self.eval_script_path),
+            'external_eval_workdir': str(self.external_eval_workdir),
+            'upstream_rollout_log_dir': str(self.upstream_rollout_log_dir),
             'artifact_root': str(self.artifact_root),
             'eval_log_path': str(self.eval_log_path),
             'rollout_log_dir': str(self.rollout_log_dir),
@@ -89,6 +95,10 @@ def build_agent_suite_lane_manifest(
                 external_task_name=task_name,
                 train_script_path=train_script_path,
                 eval_script_path=eval_script_path,
+                external_eval_workdir=agent_root,
+                upstream_rollout_log_dir=(
+                    agent_root / 'AgentGym-RL' / 'scripts' / 'executer_logs'
+                ),
                 artifact_root=artifact_root,
                 eval_log_path=artifact_root / 'generation.log',
                 rollout_log_dir=artifact_root / 'executer_logs',
@@ -172,3 +182,81 @@ def materialize_agent_suite_lane(
         'stage_payloads': stage_payloads,
         'family_result': family_result,
     }
+
+
+def run_agent_suite_external_eval_stage(
+    manifest: dict[str, object],
+    *,
+    stage_id: str,
+) -> dict[str, object]:
+    stage = _resolve_lane_stage(manifest, stage_id=stage_id)
+    eval_log_path = Path(str(stage['eval_log_path']))
+    rollout_log_dir = Path(str(stage['rollout_log_dir']))
+    upstream_rollout_log_dir = Path(str(stage['upstream_rollout_log_dir']))
+    external_eval_workdir = Path(str(stage['external_eval_workdir']))
+    eval_script_path = Path(str(stage['eval_script_path']))
+
+    if eval_log_path.exists():
+        raise FileExistsError(
+            f'eval_log_path already exists for stage_id={stage_id!r}: '
+            f'{eval_log_path}'
+        )
+    if rollout_log_dir.exists():
+        raise FileExistsError(
+            f'rollout_log_dir already exists for stage_id={stage_id!r}: '
+            f'{rollout_log_dir}'
+        )
+    if upstream_rollout_log_dir.exists():
+        raise FileExistsError(
+            'upstream rollout log dir already exists before launch; '
+            f'refusing to reuse stale artifacts: {upstream_rollout_log_dir}'
+        )
+
+    eval_log_path.parent.mkdir(parents=True, exist_ok=True)
+    with eval_log_path.open('w', encoding='utf-8') as log_file:
+        result = subprocess.run(
+            ['bash', str(eval_script_path)],
+            cwd=external_eval_workdir,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f'agent eval script failed for stage_id={stage_id!r}; '
+            f'see log: {eval_log_path}'
+        )
+    if not upstream_rollout_log_dir.is_dir():
+        raise FileNotFoundError(
+            'expected upstream rollout log dir after eval stage run, got '
+            f'{upstream_rollout_log_dir}'
+        )
+    rollout_log_dir.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(upstream_rollout_log_dir, rollout_log_dir)
+    shutil.rmtree(upstream_rollout_log_dir)
+    return {
+        'stage_id': stage_id,
+        'eval_log_path': str(eval_log_path),
+        'rollout_log_dir': str(rollout_log_dir),
+        'eval_script_path': str(eval_script_path),
+        'external_eval_workdir': str(external_eval_workdir),
+    }
+
+
+def _resolve_lane_stage(
+    manifest: dict[str, object],
+    *,
+    stage_id: str,
+) -> dict[str, object]:
+    if manifest.get('source_format') != 'agent_suite_lane_manifest_v1':
+        raise ValueError(
+            'expected agent_suite_lane_manifest_v1, got '
+            f'{manifest.get("source_format")!r}'
+        )
+    for stage in list(manifest['stages']):
+        if not isinstance(stage, dict):
+            raise TypeError(f'expected stage mapping, got {type(stage)!r}')
+        if stage.get('stage_id') == stage_id:
+            return stage
+    raise ValueError(f'unknown agent suite stage_id in manifest: {stage_id!r}')
