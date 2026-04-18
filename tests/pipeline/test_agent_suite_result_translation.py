@@ -8,9 +8,11 @@ import unittest
 from continual_reasoning_gym.integration.agent_suite_bridge import (
     build_agent_family_result_payload,
     build_agent_stage_end_eval_payload,
+    build_agent_stage_end_eval_payload_from_artifacts,
     build_agent_stage_end_eval_payload_from_rollout_logs,
     build_agent_suite_stage_stream_payload,
     load_agent_rollout_records,
+    parse_agent_generation_eval_log,
     resolve_agent_rollout_step_dirs,
     summarize_agent_rollout_records,
     write_agent_family_result_outputs,
@@ -144,6 +146,63 @@ class AgentSuiteResultTranslationTest(unittest.TestCase):
             payload['summary']['WorkflowQualityAvg'],
             (0.65 + 0.68 + 0.73) / 3,
         )
+
+
+    def test_parse_eval_log_and_build_stage_payload_from_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            eval_log = root / 'generation.log'
+            eval_log.write_text(
+                '\n'.join([
+                    '============Total Task Evaluation============',
+                    'Avg@1: 0.55',
+                    'Pass@1: 0.80',
+                    '============Sub Task Evaluation============',
+                    'Category: easy',
+                    'Avg@1: 0.60',
+                    'Pass@1: 1.00',
+                    'Category: hard',
+                    'Avg@1: 0.50',
+                    'Pass@1: 0.60',
+                ]),
+                encoding='utf-8',
+            )
+            summary = parse_agent_generation_eval_log(eval_log)
+            self.assertEqual(summary.sample_count, 1)
+            self.assertAlmostEqual(summary.overall['avg_at_n'], 0.55)
+            self.assertAlmostEqual(summary.overall['pass_at_n'], 0.80)
+            self.assertAlmostEqual(summary.by_category['easy']['pass_at_n'], 1.00)
+
+            rollout_root = root / 'executer_logs'
+            (rollout_root / 'step3').mkdir(parents=True)
+            (rollout_root / 'step3' / '0.json').write_text(
+                json.dumps([
+                    {
+                        'item_id': 'x',
+                        'conversations': [{'role': 'user', 'content': 'u'}],
+                        'reward': 0.4,
+                    },
+                    {
+                        'item_id': 'y',
+                        'conversations': [
+                            {'role': 'user', 'content': 'u'},
+                            {'role': 'assistant', 'content': 'v'},
+                        ],
+                        'reward': 0.8,
+                    },
+                ]),
+                encoding='utf-8',
+            )
+            payload = build_agent_stage_end_eval_payload_from_artifacts(
+                stage_id='web_navigation',
+                rollout_log_dir=rollout_root,
+                eval_log_path=eval_log,
+            )
+            self.assertAlmostEqual(payload['current_task_success'], 0.80)
+            self.assertAlmostEqual(payload['workflow_quality'], 0.55)
+            self.assertAlmostEqual(payload['trajectory_reward'], 0.6)
+            self.assertEqual(payload['seen_task_scores'], {'web_navigation': 0.8})
+            self.assertEqual(payload['eval_summary']['sample_count'], 1)
 
     def test_write_agent_family_result_outputs_writes_payload_and_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

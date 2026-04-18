@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import re
 from pathlib import Path
 from statistics import fmean
 from typing import Any, Mapping
@@ -29,6 +30,59 @@ class AgentRolloutRecord:
     item_id: str
     conversations: tuple[dict[str, Any], ...]
     reward: float
+
+
+@dataclass(frozen=True)
+class AgentEvalSummary:
+    sample_count: int
+    overall: Mapping[str, float]
+    by_category: Mapping[str, Mapping[str, float]]
+
+
+AGENT_EVAL_SCORE_PATTERN = re.compile(
+    r'^(?P<metric>Avg|Pass)@(?P<sample_count>\d+):\s*(?P<value>[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)$'
+)
+
+
+def parse_agent_generation_eval_log(eval_log_path: Path) -> AgentEvalSummary:
+    lines = eval_log_path.read_text(encoding='utf-8').splitlines()
+    overall: dict[str, float] = {}
+    by_category: dict[str, dict[str, float]] = {}
+    current_category: str | None = None
+    sample_count: int | None = None
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith('Category:'):
+            current_category = line.split(':', 1)[1].strip()
+            by_category.setdefault(current_category, {})
+            continue
+        match = AGENT_EVAL_SCORE_PATTERN.match(line)
+        if match is None:
+            continue
+        metric_name = 'avg_at_n' if match.group('metric') == 'Avg' else 'pass_at_n'
+        metric_sample_count = int(match.group('sample_count'))
+        metric_value = float(match.group('value'))
+        if sample_count is None:
+            sample_count = metric_sample_count
+        elif sample_count != metric_sample_count:
+            raise ValueError(
+                f'inconsistent sample_count in {eval_log_path}: '
+                f'{sample_count} vs {metric_sample_count}'
+            )
+        target = overall if current_category is None else by_category[current_category]
+        target[metric_name] = metric_value
+    if sample_count is None or 'avg_at_n' not in overall or 'pass_at_n' not in overall:
+        raise ValueError(
+            'could not parse overall Avg@N / Pass@N metrics from '
+            f'{eval_log_path}'
+        )
+    return AgentEvalSummary(
+        sample_count=sample_count,
+        overall=overall,
+        by_category=by_category,
+    )
 
 
 def resolve_agent_rollout_step_dirs(rollout_log_dir: Path) -> tuple[Path, ...]:
@@ -123,6 +177,49 @@ def build_agent_stage_end_eval_payload_from_rollout_logs(
     payload['rollout_log_dir'] = str(rollout_log_dir)
     if step_id is not None:
         payload['rollout_step_id'] = step_id
+    return payload
+
+
+def build_agent_stage_end_eval_payload_from_artifacts(
+    *,
+    stage_id: str,
+    rollout_log_dir: Path,
+    eval_log_path: Path,
+    seen_task_scores: Mapping[str, float] | None = None,
+    step_id: str | None = None,
+    current_stage_metric: str = 'pass_at_n',
+    workflow_quality_metric: str = 'avg_at_n',
+) -> dict[str, object]:
+    eval_summary = parse_agent_generation_eval_log(eval_log_path)
+    if current_stage_metric not in eval_summary.overall:
+        raise ValueError(
+            f'unknown current_stage_metric={current_stage_metric!r} for '
+            f'{eval_log_path}'
+        )
+    if workflow_quality_metric not in eval_summary.overall:
+        raise ValueError(
+            f'unknown workflow_quality_metric={workflow_quality_metric!r} for '
+            f'{eval_log_path}'
+        )
+    normalized_scores = dict(seen_task_scores or {})
+    normalized_scores[stage_id] = float(eval_summary.overall[current_stage_metric])
+    payload = build_agent_stage_end_eval_payload_from_rollout_logs(
+        stage_id=stage_id,
+        seen_task_scores=normalized_scores,
+        rollout_log_dir=rollout_log_dir,
+        workflow_quality=float(eval_summary.overall[workflow_quality_metric]),
+        step_id=step_id,
+    )
+    payload['eval_summary'] = {
+        'sample_count': eval_summary.sample_count,
+        'overall': dict(eval_summary.overall),
+        'by_category': {
+            key: dict(value)
+            for key, value in eval_summary.by_category.items()
+        },
+    }
+    payload['current_stage_metric'] = current_stage_metric
+    payload['workflow_quality_metric'] = workflow_quality_metric
     return payload
 
 

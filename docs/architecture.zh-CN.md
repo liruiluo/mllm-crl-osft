@@ -243,3 +243,4 @@ Continual Reasoning Gym 主文默认使用：
 
 在这层 suite metadata 冻结之后，agent suite 的 benchmark-owned bridge 还应继续把三件事固定到代码侧：`stage_stream`、`stage_end_eval_payload`、`family_result_payload`。当前这三层 contract 已开始落在 `continual_reasoning_gym/integration/agent_suite_bridge.py`，并由对应 tests 锁住 payload 形状与结果翻译路径。
 此外，这层 bridge 已开始显式对接外部 `AgentGym-RL` rollout 日志形状：当前 concrete 输入面是 `executer_logs/step*/rank.json`（内部记录 `item_id / conversations / reward`），bridge 侧负责把它读成 benchmark-owned summary，再送入 stage-end payload。
+在 front-door 层，对应的 repo-owned CLI 现在放在 `tools/metrics/materialize_agent_stage_payload.py` 与 `tools/metrics/materialize_agent_family_result.py`，这样 stage payload / family result materialization 不再需要临时 Python 片段。

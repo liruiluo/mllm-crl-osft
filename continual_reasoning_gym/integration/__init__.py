@@ -59,6 +59,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_stage_end_eval_payload_from_rollout_logs',
     ),
+    'build_agent_stage_end_eval_payload_from_artifacts': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'build_agent_stage_end_eval_payload_from_artifacts',
+    ),
     'build_agent_suite_bridge_payload': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_bridge_payload',
@@ -83,6 +87,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'summarize_agent_rollout_records',
     ),
+    'parse_agent_generation_eval_log': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'parse_agent_generation_eval_log',
+    ),
     'write_agent_family_result_outputs': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'write_agent_family_result_outputs',
@@ -94,6 +102,10 @@ EXPORT_MAP = {
     'AgentRolloutRecord': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'AgentRolloutRecord',
+    ),
+    'AgentEvalSummary': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'AgentEvalSummary',
     ),
     'remap_path_into_repo': (
         'continual_reasoning_gym.integration.runtime_paths',

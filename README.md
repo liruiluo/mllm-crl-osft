@@ -312,3 +312,4 @@ python tools/audit/audit_mllm_crl_upstream_sync.py \
 
 - `continual_reasoning_gym/core/suites.py`：family-owned suite metadata（llm/vlm/agent、external roots、selected/deferred task groups）
 - `continual_reasoning_gym/integration/agent_suite_bridge.py`：agent suite 的 benchmark-owned bridge contract（stage stream、stage-end eval payload、family result translation），并开始对接 `AgentGym-RL` 的 `executer_logs/step*/rank.json` rollout 输出形状。
+- `tools/metrics/materialize_agent_stage_payload.py` / `materialize_agent_family_result.py`：agent suite 的 artifact front doors，把 external eval/log 产物直接翻成 CRG stage payload 与 family result。
