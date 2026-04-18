@@ -151,6 +151,18 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_train_data',
         'sync_vlm_suite_train_data_links',
     ),
+    'build_vlm_suite_local_ray_head_contract': (
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'build_vlm_suite_local_ray_head_contract',
+    ),
+    'build_vlm_suite_local_ray_head_command': (
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'build_vlm_suite_local_ray_head_command',
+    ),
+    'start_vlm_suite_local_ray_head': (
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'start_vlm_suite_local_ray_head',
+    ),
     'build_agent_suite_bridge_payload': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_bridge_payload',
@@ -266,6 +278,10 @@ EXPORT_MAP = {
     'VlmSuiteTrainDataContract': (
         'continual_reasoning_gym.integration.vlm_suite_train_data',
         'VlmSuiteTrainDataContract',
+    ),
+    'VlmSuiteRayHeadContract': (
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'VlmSuiteRayHeadContract',
     ),
     'VlmEvalRecord': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',

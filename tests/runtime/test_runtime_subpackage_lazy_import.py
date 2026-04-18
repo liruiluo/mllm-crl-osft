@@ -75,6 +75,11 @@ CASES = (
     ),
     (
         'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'start_vlm_suite_local_ray_head',
+    ),
+    (
+        'continual_reasoning_gym.integration',
         'continual_reasoning_gym.integration.vlm_suite_lane',
         'build_vlm_suite_lane_manifest',
     ),

@@ -5,6 +5,7 @@ import importlib.util
 from pathlib import Path
 import shutil
 import socket
+import subprocess
 from typing import Callable
 
 
@@ -19,6 +20,15 @@ class VlmSuiteTrainProfileContract:
     ray_address: str
     reward_url: str
     images_path: Path
+
+
+@dataclass(frozen=True)
+class VlmSuiteRayHeadContract:
+    host: str
+    head_port: int
+    dashboard_host: str
+    dashboard_port: int
+    resources_json: str
 
 
 def build_vlm_suite_live_contract(
@@ -51,6 +61,59 @@ def build_vlm_suite_live_contract(
             reward_url='http://127.0.0.1:5000/get_reward',
         ),
     )
+
+
+def build_vlm_suite_local_ray_head_contract() -> VlmSuiteRayHeadContract:
+    return VlmSuiteRayHeadContract(
+        host='127.0.0.1',
+        head_port=6379,
+        dashboard_host='0.0.0.0',
+        dashboard_port=8265,
+        resources_json='{"COMPUTE": 100000000000000.0, "HEAD": 100000000000000.0}',
+    )
+
+
+def build_vlm_suite_local_ray_head_command() -> list[str]:
+    contract = build_vlm_suite_local_ray_head_contract()
+    return [
+        'ray',
+        'start',
+        '--head',
+        '--node-ip-address',
+        contract.host,
+        '--dashboard-host',
+        contract.dashboard_host,
+        '--port',
+        str(contract.head_port),
+        '--dashboard-port',
+        str(contract.dashboard_port),
+        '--resources',
+        contract.resources_json,
+    ]
+
+
+def start_vlm_suite_local_ray_head(*, dry_run: bool = False) -> dict[str, object]:
+    command = build_vlm_suite_local_ray_head_command()
+    if dry_run:
+        return {
+            'status': 'dry_run',
+            'command': command,
+        }
+    if shutil.which('ray') is None:
+        raise FileNotFoundError('ray CLI is not available on PATH')
+    completed = subprocess.run(
+        command,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return {
+        'status': 'started' if completed.returncode == 0 else 'failed',
+        'command': command,
+        'returncode': completed.returncode,
+        'stdout': completed.stdout,
+        'stderr': completed.stderr,
+    }
 
 
 def audit_vlm_suite_live_prereqs(
@@ -158,6 +221,7 @@ def audit_vlm_suite_live_prereqs(
             bool(report['ready']) for report in profile_reports
         ),
         'blockers': blockers,
+        'ray_start_command': build_vlm_suite_local_ray_head_command(),
     }
 
 

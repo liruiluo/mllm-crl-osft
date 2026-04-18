@@ -10,12 +10,35 @@ import unittest
 from continual_reasoning_gym.integration.vlm_suite_live import (
     audit_vlm_suite_live_prereqs,
     build_vlm_suite_live_contract,
+    build_vlm_suite_local_ray_head_command,
+    start_vlm_suite_local_ray_head,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class VlmSuiteLivePrereqsTest(unittest.TestCase):
+    def test_local_ray_head_contract_has_expected_ports(self) -> None:
+        command = build_vlm_suite_local_ray_head_command()
+        self.assertEqual(
+            command,
+            [
+                'ray',
+                'start',
+                '--head',
+                '--node-ip-address',
+                '127.0.0.1',
+                '--dashboard-host',
+                '0.0.0.0',
+                '--port',
+                '6379',
+                '--dashboard-port',
+                '8265',
+                '--resources',
+                '{"COMPUTE": 100000000000000.0, "HEAD": 100000000000000.0}',
+            ],
+        )
+
     def test_build_live_contract_and_audit_ready_root(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -42,6 +65,10 @@ class VlmSuiteLivePrereqsTest(unittest.TestCase):
             self.assertTrue(report['ray_python_available'])
             self.assertTrue(report['ready'])
             self.assertEqual(report['blockers'], [])
+            self.assertEqual(
+                report['ray_start_command'],
+                build_vlm_suite_local_ray_head_command(),
+            )
 
     def test_live_prereq_cli_reports_missing_eval_root(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -63,6 +90,11 @@ class VlmSuiteLivePrereqsTest(unittest.TestCase):
             payload = json.loads(result.stdout)
             self.assertFalse(payload['eval_reference_root_exists'])
             self.assertIn('missing_local_eval_reference_root', payload['blockers'])
+
+    def test_start_local_ray_head_dry_run(self) -> None:
+        result = start_vlm_suite_local_ray_head(dry_run=True)
+        self.assertEqual(result['status'], 'dry_run')
+        self.assertEqual(result['command'], build_vlm_suite_local_ray_head_command())
 
 
 def _install_fake_vlm_root(vlm_root: Path) -> None:
