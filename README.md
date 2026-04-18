@@ -49,9 +49,23 @@ Continual Reasoning Gym 是一个面向 RLVR（reinforcement learning with verif
 - $R_{i,i}$
 - $\mathrm{ACC}$
 - $\mathrm{BWT}$
-- $\mathrm{FWT}$
 - $F_i^{\mathrm{base}}$
 - 训练成本
+
+默认 official closure eval 不再跑 full matrix。当前 benchmark-owned 默认是：
+
+- `eval_mode=closure`
+- 只评 **task-aligned diagonal + final row**
+- 默认 **不带 baseline**
+- 因而默认 closure 直接收口：
+  - $R_{i,i}$
+  - $\mathrm{ACC}$
+  - $\mathrm{BWT}$
+
+当前代码默认 **不再把 $\mathrm{FWT}$ 当作 closure 必需项**。原因是这条
+CRL 线目前还没有稳定的 **non-CRL 单任务 reference suite**；在没有该参考前，
+`FWT` 只应作为显式扩展研究指标，而不是为了出 official result 而强行把 eval
+膨胀成多天的 full-matrix 路径。
 
 其中基础能力探针集固定采用 RL's Razor 使用的六个任务：
 
@@ -314,7 +328,9 @@ python tools/audit/audit_mllm_crl_upstream_sync.py \
 - `continual_reasoning_gym/integration/agent_suite_bridge.py`：agent suite 的 benchmark-owned bridge contract（stage stream、stage-end eval payload、family result translation），并开始对接 `AgentGym-RL` 的 `executer_logs/step*/rank.json` rollout 输出形状。
 - `continual_reasoning_gym/integration/agent_suite_extractors.py`：把 `web_navigation / deep_search / scientific_tasks` 三组任务的 task-specific success/workflow 提取规则冻结到代码里。
 - `continual_reasoning_gym/integration/agent_suite_lane.py`：agent suite 的 canonical lane manifest / audit / orchestration glue，负责把 sibling `AgentGym-RL` 的 train/eval 脚本路径、artifact 期望位置、stage payload 与 family result 串起来，并提供 whole-lane preflight 与顺序执行入口。
+- `continual_reasoning_gym/integration/agent_suite_live.py`：agent suite 的真实 live-lane prerequisite audit，负责把 train/eval shell script 里的 conda env、数据路径、模型/ckpt 路径与 env server 地址解析出来，并输出当前主机到底缺什么才能真跑第一条 live lane。
 - `tools/metrics/materialize_agent_stage_payload.py` / `materialize_agent_family_result.py`：agent suite 的 artifact front doors，把 external eval/log 产物直接翻成 CRG stage payload 与 family result。
 - `tools/prepare/prepare_agent_suite_lane.py` / `tools/run/materialize_agent_suite_lane.py`：repo-owned agent suite lane 前门，先冻结 lane manifest，再从 staged artifacts 一次性 materialize 全部阶段结果。
 - `tools/run/run_agent_suite_external_eval_stage.py`：从 prepared lane manifest 启动单个 external `AgentGym-RL` eval script，把 stdout 捕获到 stage `generation.log`，再把上游 `AgentGym-RL/scripts/executer_logs` 同步回 canonical lane artifact root。
 - `tools/audit/audit_agent_suite_lane.py` / `tools/run/run_agent_suite_external_eval_lane.py`：先做 frozen-order + clean-artifact preflight，再顺序跑完整第一波 agent lane，并在末尾可选自动 materialize family result。
+- `tools/audit/audit_agent_suite_live_prereqs.py`：在真跑 live lane 前，统一审计第一波三组任务的 conda env、数据、模型/ckpt 和 env server reachability，把“为什么还没法真跑”压成明确 blocker 列表。

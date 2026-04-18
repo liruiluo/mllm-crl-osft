@@ -53,6 +53,11 @@ CASES = (
         'continual_reasoning_gym.integration.agent_suite_extractors',
         'resolve_agent_stage_extractor_spec',
     ),
+    (
+        'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.agent_suite_live',
+        'audit_agent_suite_live_prereqs',
+    ),
 )
 
 

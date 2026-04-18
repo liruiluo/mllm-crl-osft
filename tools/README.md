@@ -48,6 +48,7 @@
 - `audit_training_progress.py`
 - `audit_mllm_crl_upstream_sync.py`
 - `audit_agent_suite_lane.py`
+- `audit_agent_suite_live_prereqs.py`
 
 ## 不该继续放这里的
 

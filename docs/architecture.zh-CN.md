@@ -204,11 +204,27 @@ Continual Reasoning Gym 主文默认使用：
 - $R_{i,i}$
 - $\mathrm{ACC}$
 - $\mathrm{BWT}$
-- $\mathrm{FWT}$
 - $F_i^{\mathrm{base}}$
 - 训练成本
 
 这里不单列一个额外的任务流内 Forgetting 公式，而是直接用负的 $\mathrm{BWT}$ 解释旧任务退化。
+
+Checkpoint-based continual eval 的默认 closure bar 已收成：
+
+- `eval_mode=closure`
+- 只评 **task-aligned diagonal + final row**
+- 默认 **不带 baseline**
+
+因此当前 benchmark-owned 默认 closure 直接给出：
+
+- $R_{i,i}$
+- $\mathrm{ACC}$
+- $\mathrm{BWT}$
+
+当前不再把 $\mathrm{FWT}$ 作为 closure 必需项。原因不是否认 forward transfer，
+而是这条 CRL 主线目前还没有稳定的 **non-CRL 单任务 reference suite**；
+在没有该参考前，把 `FWT` 绑进默认 closure 只会把 official-result 收口路径
+错误地推回多天的 full-matrix eval。
 
 基础能力遗忘使用固定 probe battery：
 
@@ -247,9 +263,11 @@ Continual Reasoning Gym 主文默认使用：
 再往上一层，`continual_reasoning_gym/integration/agent_suite_lane.py` 已开始承担 canonical lane glue：它不直接改写 external root，而是冻结 sibling `AgentGym-RL` 的 train/eval 脚本位置、artifact 期望目录、stage payload 落点和 family result 落点，让 agent suite 的第一波 continual lane 至少先有 benchmark-owned manifest，而不是继续靠口头约定。当前这层也不再只停在 manifest + materialize，还补出了 whole-lane preflight 与顺序执行入口，用来检查 frozen stage order、script/workdir 是否存在、artifact slot 是否干净，再决定能否整条 lane 一口气往前跑。
 在 front-door 层，对应的 repo-owned CLI 现在放在 `tools/metrics/materialize_agent_stage_payload.py` 与 `tools/metrics/materialize_agent_family_result.py`，这样 stage payload / family result materialization 不再需要临时 Python 片段。
 继续往前一层，当前 repo 还补了 `tools/run/run_agent_suite_external_eval_stage.py`：它严格按 lane manifest 启动单个 external eval script、把 stdout 捕获成 `generation.log`，再把上游 `AgentGym-RL/scripts/executer_logs` 同步回 benchmark-owned artifact root。这样 agent suite 的第一波 continual lane 已不只是“会读 staged artifacts”，而是开始具备 benchmark-owned 的 external eval stage front door。
+再往 live-lane 真环境层推进时，repo 侧也不该只留一句“资源没配”。当前又补了一层 `continual_reasoning_gym/integration/agent_suite_live.py` + `tools/audit/audit_agent_suite_live_prereqs.py`，专门把 selected 三组任务的 train/eval shell script 解析成 benchmark-owned prerequisite report：显式检查 conda env、数据路径、训练模型路径、eval ckpt/huggingface 路径、以及 `env_addr` 在本机是否可达。这样 Agent suite 剩余的 live blocker 可以被稳定写成 blocker 列表，而不是每次重新人工读 shell 脚本。
 如果要把整个第一波 agent suite lane 跑成一条规范路径，则继续使用：
 
 - `tools/prepare/prepare_agent_suite_lane.py`：先写出 lane manifest
+- `tools/audit/audit_agent_suite_live_prereqs.py`：先确认主机是否真的具备 live lane 依赖
 - `tools/audit/audit_agent_suite_lane.py`：先做 frozen-order + clean-artifact preflight
 - `tools/run/run_agent_suite_external_eval_stage.py`：运行单个 external eval stage 并回收产物
 - `tools/run/run_agent_suite_external_eval_lane.py`：整条 lane 顺序跑三阶段 external eval，并在末尾可选自动 materialize

@@ -63,6 +63,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_stage_end_eval_payload_from_rollout_logs',
     ),
+    'build_agent_suite_live_contract': (
+        'continual_reasoning_gym.integration.agent_suite_live',
+        'build_agent_suite_live_contract',
+    ),
     'build_agent_stage_end_eval_payload_from_artifacts': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_stage_end_eval_payload_from_artifacts',
@@ -78,6 +82,10 @@ EXPORT_MAP = {
     'build_agent_suite_stage_specs': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_stage_specs',
+    ),
+    'audit_agent_suite_live_prereqs': (
+        'continual_reasoning_gym.integration.agent_suite_live',
+        'audit_agent_suite_live_prereqs',
     ),
     'extract_agent_stage_metrics': (
         'continual_reasoning_gym.integration.agent_suite_extractors',
@@ -134,6 +142,10 @@ EXPORT_MAP = {
     'AgentEvalSummary': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'AgentEvalSummary',
+    ),
+    'AgentSuiteStageLiveContract': (
+        'continual_reasoning_gym.integration.agent_suite_live',
+        'AgentSuiteStageLiveContract',
     ),
     'AgentStageExtractorSpec': (
         'continual_reasoning_gym.integration.agent_suite_extractors',
