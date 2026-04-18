@@ -58,6 +58,21 @@ CASES = (
         'continual_reasoning_gym.integration.agent_suite_live',
         'audit_agent_suite_live_prereqs',
     ),
+    (
+        'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'build_vlm_stage_end_eval_payload_from_eval_artifacts',
+    ),
+    (
+        'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'build_vlm_suite_lane_manifest',
+    ),
+    (
+        'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.vlm_suite_live',
+        'audit_vlm_suite_live_prereqs',
+    ),
 )
 
 

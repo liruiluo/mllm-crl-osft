@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 from statistics import fmean
-from typing import Mapping
+from typing import Any, Mapping
 
 from continual_reasoning_gym.core.suites import (
     SuiteTaskGroupSpec,
@@ -22,6 +22,14 @@ class VlmSuiteStageSpec:
     stage_end_eval_contract: str
     result_translation_contract: str
     note: str
+
+
+@dataclass(frozen=True)
+class VlmEvalRecord:
+    tag: str
+    answer: str
+    extracted_answer: str
+    raw_payload: Mapping[str, Any]
 
 
 def build_vlm_suite_stage_specs(
@@ -123,6 +131,113 @@ def build_vlm_stage_end_eval_payload(
     }
     if sample_count is not None:
         payload['sample_count'] = int(sample_count)
+    return payload
+
+
+def load_vlm_eval_records(
+    eval_output_path: Path,
+) -> tuple[VlmEvalRecord, ...]:
+    records: list[VlmEvalRecord] = []
+    for raw_line in eval_output_path.read_text(encoding='utf-8').splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        payload = json.loads(line)
+        if not isinstance(payload, dict):
+            raise ValueError(
+                f'expected dict payload in {eval_output_path}, got {type(payload)!r}'
+            )
+        records.append(
+            VlmEvalRecord(
+                tag=str(payload['tag']),
+                answer=str(payload['answer']),
+                extracted_answer=str(payload['extracted_answer']),
+                raw_payload=payload,
+            )
+        )
+    if not records:
+        raise ValueError(f'no eval records found in {eval_output_path}')
+    return tuple(records)
+
+
+def summarize_vlm_eval_records(
+    records: tuple[VlmEvalRecord, ...],
+) -> dict[str, object]:
+    if not records:
+        raise ValueError('records must not be empty')
+    all_groups = resolve_suite_task_groups('vlm', selected_only=False)
+    known_titles = [group.title for group in all_groups]
+    scores_by_tag: dict[str, list[float]] = {
+        title: []
+        for title in known_titles
+    }
+    correctness_values: list[float] = []
+    for record in records:
+        score = (
+            1.0
+            if record.answer.strip().lower()
+            == record.extracted_answer.strip().lower()
+            else 0.0
+        )
+        correctness_values.append(score)
+        if record.tag in scores_by_tag:
+            scores_by_tag[record.tag].append(score)
+    category_scores = {
+        title: (
+            fmean(tag_scores)
+            if tag_scores
+            else 0.0
+        )
+        for title, tag_scores in scores_by_tag.items()
+    }
+    category_counts = {
+        title: len(tag_scores)
+        for title, tag_scores in scores_by_tag.items()
+    }
+    return {
+        'sample_count': len(records),
+        'eval_overall_accuracy': fmean(correctness_values),
+        'category_scores': category_scores,
+        'category_counts': category_counts,
+    }
+
+
+def build_vlm_stage_end_eval_payload_from_eval_artifacts(
+    *,
+    stage_id: str,
+    eval_output_path: Path,
+    seen_task_scores: Mapping[str, float] | None = None,
+) -> dict[str, object]:
+    records = load_vlm_eval_records(eval_output_path)
+    summary = summarize_vlm_eval_records(records)
+    selected_stage_specs = build_vlm_suite_stage_specs()
+    selected_stage_ids = [stage.stage_id for stage in selected_stage_specs]
+    try:
+        current_stage_index = selected_stage_ids.index(stage_id)
+    except ValueError as exc:
+        raise ValueError(f'unknown selected VLM stage_id: {stage_id!r}') from exc
+    resolved_seen_task_scores = {
+        str(task_name): float(score)
+        for task_name, score in dict(seen_task_scores or {}).items()
+    }
+    for stage in selected_stage_specs[: current_stage_index + 1]:
+        stage_score = summary['category_scores'][stage.title]
+        resolved_seen_task_scores[stage.stage_id] = float(stage_score)
+    payload = build_vlm_stage_end_eval_payload(
+        stage_id=stage_id,
+        seen_task_scores=resolved_seen_task_scores,
+        eval_overall_accuracy=float(summary['eval_overall_accuracy']),
+        category_scores={
+            str(name): float(score)
+            for name, score in dict(summary['category_scores']).items()
+        },
+        sample_count=int(summary['sample_count']),
+    )
+    payload['eval_output_path'] = str(eval_output_path)
+    payload['category_counts'] = {
+        str(name): int(count)
+        for name, count in dict(summary['category_counts']).items()
+    }
     return payload
 
 

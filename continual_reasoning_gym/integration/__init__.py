@@ -75,6 +75,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'build_vlm_family_result_payload',
     ),
+    'build_vlm_stage_end_eval_payload_from_eval_artifacts': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'build_vlm_stage_end_eval_payload_from_eval_artifacts',
+    ),
     'build_vlm_stage_end_eval_payload': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'build_vlm_stage_end_eval_payload',
@@ -82,6 +86,10 @@ EXPORT_MAP = {
     'build_vlm_suite_bridge_payload': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'build_vlm_suite_bridge_payload',
+    ),
+    'build_vlm_suite_lane_manifest': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'build_vlm_suite_lane_manifest',
     ),
     'build_vlm_suite_live_contract': (
         'continual_reasoning_gym.integration.vlm_suite_live',
@@ -94,6 +102,14 @@ EXPORT_MAP = {
     'build_vlm_suite_stage_specs': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'build_vlm_suite_stage_specs',
+    ),
+    'audit_vlm_suite_lane_manifest': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'validate_vlm_suite_lane_manifest',
+    ),
+    'validate_vlm_suite_lane_manifest': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'validate_vlm_suite_lane_manifest',
     ),
     'audit_vlm_suite_live_prereqs': (
         'continual_reasoning_gym.integration.vlm_suite_live',
@@ -126,6 +142,10 @@ EXPORT_MAP = {
     'materialize_agent_suite_lane': (
         'continual_reasoning_gym.integration.agent_suite_lane',
         'materialize_agent_suite_lane',
+    ),
+    'materialize_vlm_suite_lane': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'materialize_vlm_suite_lane',
     ),
     'run_agent_suite_external_eval_lane': (
         'continual_reasoning_gym.integration.agent_suite_lane',
@@ -163,6 +183,14 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'write_vlm_family_result_outputs',
     ),
+    'load_vlm_eval_records': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'load_vlm_eval_records',
+    ),
+    'summarize_vlm_eval_records': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'summarize_vlm_eval_records',
+    ),
     'AgentSuiteStageSpec': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'AgentSuiteStageSpec',
@@ -186,6 +214,14 @@ EXPORT_MAP = {
     'VlmSuiteStageSpec': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'VlmSuiteStageSpec',
+    ),
+    'VlmEvalRecord': (
+        'continual_reasoning_gym.integration.vlm_suite_bridge',
+        'VlmEvalRecord',
+    ),
+    'VlmSuiteLaneStage': (
+        'continual_reasoning_gym.integration.vlm_suite_lane',
+        'VlmSuiteLaneStage',
     ),
     'VlmSuiteTrainProfileContract': (
         'continual_reasoning_gym.integration.vlm_suite_live',

@@ -16,6 +16,7 @@
 - `prepare_external_base_ability_run.py`
 - `prepare_lm_eval_harness_external_eval.py`
 - `prepare_agent_suite_lane.py`
+- `prepare_vlm_suite_lane.py`
 
 ### `run/`
 - `run_external_base_ability_followup.py`
@@ -23,6 +24,7 @@
 - `run_lm_eval_harness_external_eval.py`
 - `train_method_adapter.py`
 - `materialize_agent_suite_lane.py`
+- `materialize_vlm_suite_lane.py`
 - `run_agent_suite_external_eval_stage.py`
 - `run_agent_suite_external_eval_lane.py`
 
@@ -41,6 +43,7 @@
 - `materialize_agent_stage_payload.py`
 - `materialize_agent_family_result.py`
 - `materialize_vlm_family_result.py`
+- `materialize_vlm_stage_payload.py`
 
 ### `audit/`
 - `audit_canonical500_matrix.py`
@@ -51,6 +54,7 @@
 - `audit_agent_suite_lane.py`
 - `audit_agent_suite_live_prereqs.py`
 - `audit_vlm_suite_live_prereqs.py`
+- `audit_vlm_suite_lane.py`
 
 ## 不该继续放这里的
 
