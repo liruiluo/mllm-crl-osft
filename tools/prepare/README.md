@@ -7,6 +7,7 @@
 - 生成 canonical500 矩阵或 external-base-ability 运行计划
 - 生成 agent suite 第一波 continual lane 的 benchmark-owned manifest
 - 从官方 benchmark dataset root 准备 suite-owned staged `data.jsonl` 输入
+- 从公开 benchmark dataset source bootstrap 本地 data root
 
 不放：
 - 真正执行训练 / eval 的 CLI

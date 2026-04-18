@@ -458,13 +458,21 @@ def _load_vlm_source_rows(source_data_path: Path) -> list[dict[str, object]]:
         payload = json.loads(line)
         if not isinstance(payload, dict):
             raise TypeError(f'expected dict row in {source_data_path}, got {type(payload)!r}')
-        required_fields = {'tag', 'image_path', 'question', 'answer'}
+        required_fields = {'tag', 'image_path', 'question'}
         missing_fields = sorted(required_fields.difference(payload))
         if missing_fields:
             raise ValueError(
                 f'VisuLogic source row is missing required fields {missing_fields}: {payload}'
             )
-        rows.append(payload)
+        answer_value = payload.get('answer', payload.get('label'))
+        if answer_value is None:
+            raise ValueError(
+                'VisuLogic source row must contain either "answer" or official '
+                f'"label" field: {payload}'
+            )
+        normalized_payload = dict(payload)
+        normalized_payload['answer'] = str(answer_value)
+        rows.append(normalized_payload)
     if not rows:
         raise ValueError(f'no source rows found in {source_data_path}')
     return rows

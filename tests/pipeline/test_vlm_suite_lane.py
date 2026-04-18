@@ -99,6 +99,7 @@ class VlmSuiteLaneTest(unittest.TestCase):
                 if line.strip()
             ]
             self.assertEqual({row['tag'] for row in stage_rows}, {'Quantitative Reasoning'})
+            self.assertTrue(all('answer' in row for row in stage_rows))
 
     def test_materialize_lane_chains_seen_task_scores(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

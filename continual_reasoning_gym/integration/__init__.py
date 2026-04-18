@@ -75,6 +75,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'build_vlm_family_result_payload',
     ),
+    'build_vlm_suite_benchmark_data_contract': (
+        'continual_reasoning_gym.integration.vlm_suite_data',
+        'build_vlm_suite_benchmark_data_contract',
+    ),
     'build_vlm_stage_end_eval_payload_from_eval_artifacts': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'build_vlm_stage_end_eval_payload_from_eval_artifacts',
@@ -122,6 +126,14 @@ EXPORT_MAP = {
     'audit_vlm_suite_live_prereqs': (
         'continual_reasoning_gym.integration.vlm_suite_live',
         'audit_vlm_suite_live_prereqs',
+    ),
+    'audit_vlm_suite_benchmark_data_root': (
+        'continual_reasoning_gym.integration.vlm_suite_data',
+        'audit_vlm_suite_benchmark_data_root',
+    ),
+    'bootstrap_vlm_suite_benchmark_data_root': (
+        'continual_reasoning_gym.integration.vlm_suite_data',
+        'bootstrap_vlm_suite_benchmark_data_root',
     ),
     'build_agent_suite_bridge_payload': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
@@ -230,6 +242,10 @@ EXPORT_MAP = {
     'VlmSuiteStageSpec': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',
         'VlmSuiteStageSpec',
+    ),
+    'VlmSuiteBenchmarkDataContract': (
+        'continual_reasoning_gym.integration.vlm_suite_data',
+        'VlmSuiteBenchmarkDataContract',
     ),
     'VlmEvalRecord': (
         'continual_reasoning_gym.integration.vlm_suite_bridge',
