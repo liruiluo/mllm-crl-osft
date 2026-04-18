@@ -242,3 +242,4 @@ Continual Reasoning Gym 主文默认使用：
 当前 agent suite 已在这层明确冻结第一波 task groups：`web_navigation / deep_search / scientific_tasks`，并把 `digital_games / embodied_tasks` 保留为 external-root 已支持但 deferred 的 group。
 
 在这层 suite metadata 冻结之后，agent suite 的 benchmark-owned bridge 还应继续把三件事固定到代码侧：`stage_stream`、`stage_end_eval_payload`、`family_result_payload`。当前这三层 contract 已开始落在 `continual_reasoning_gym/integration/agent_suite_bridge.py`，并由对应 tests 锁住 payload 形状与结果翻译路径。
+此外，这层 bridge 已开始显式对接外部 `AgentGym-RL` rollout 日志形状：当前 concrete 输入面是 `executer_logs/step*/rank.json`（内部记录 `item_id / conversations / reward`），bridge 侧负责把它读成 benchmark-owned summary，再送入 stage-end payload。

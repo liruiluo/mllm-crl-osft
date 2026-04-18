@@ -55,6 +55,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_stage_end_eval_payload',
     ),
+    'build_agent_stage_end_eval_payload_from_rollout_logs': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'build_agent_stage_end_eval_payload_from_rollout_logs',
+    ),
     'build_agent_suite_bridge_payload': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_bridge_payload',
@@ -67,6 +71,18 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_stage_specs',
     ),
+    'load_agent_rollout_records': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'load_agent_rollout_records',
+    ),
+    'resolve_agent_rollout_step_dirs': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'resolve_agent_rollout_step_dirs',
+    ),
+    'summarize_agent_rollout_records': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'summarize_agent_rollout_records',
+    ),
     'write_agent_family_result_outputs': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'write_agent_family_result_outputs',
@@ -74,6 +90,10 @@ EXPORT_MAP = {
     'AgentSuiteStageSpec': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'AgentSuiteStageSpec',
+    ),
+    'AgentRolloutRecord': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'AgentRolloutRecord',
     ),
     'remap_path_into_repo': (
         'continual_reasoning_gym.integration.runtime_paths',

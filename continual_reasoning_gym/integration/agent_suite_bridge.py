@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 from statistics import fmean
-from typing import Mapping
+from typing import Any, Mapping
 
 from continual_reasoning_gym.core.suites import (
     SuiteTaskGroupSpec,
@@ -22,6 +22,108 @@ class AgentSuiteStageSpec:
     stage_end_eval_contract: str
     result_translation_contract: str
     note: str
+
+
+@dataclass(frozen=True)
+class AgentRolloutRecord:
+    item_id: str
+    conversations: tuple[dict[str, Any], ...]
+    reward: float
+
+
+def resolve_agent_rollout_step_dirs(rollout_log_dir: Path) -> tuple[Path, ...]:
+    step_dirs = []
+    for candidate in rollout_log_dir.iterdir():
+        if not candidate.is_dir() or not candidate.name.startswith('step'):
+            continue
+        suffix = candidate.name.removeprefix('step')
+        if not suffix.isdigit():
+            continue
+        step_dirs.append((int(suffix), candidate))
+    step_dirs.sort(key=lambda item: item[0])
+    return tuple(path for _, path in step_dirs)
+
+
+def load_agent_rollout_records(
+    rollout_log_dir: Path,
+    *,
+    step_id: str | None = None,
+) -> tuple[AgentRolloutRecord, ...]:
+    step_dirs = resolve_agent_rollout_step_dirs(rollout_log_dir)
+    if not step_dirs:
+        raise ValueError(f'no step directories found under {rollout_log_dir}')
+    if step_id is None:
+        target_dir = step_dirs[-1]
+    else:
+        target_dir = rollout_log_dir / step_id
+        if target_dir not in step_dirs:
+            raise ValueError(f'unknown rollout step_id: {step_id!r}')
+    records: list[AgentRolloutRecord] = []
+    for payload_path in sorted(target_dir.glob('*.json')):
+        payload = json.loads(payload_path.read_text(encoding='utf-8'))
+        if not isinstance(payload, list):
+            raise ValueError(
+                f'expected list payload in {payload_path}, got {type(payload)!r}'
+            )
+        for item in payload:
+            if not isinstance(item, dict):
+                raise ValueError(
+                    f'expected dict rollout record in {payload_path}, got {type(item)!r}'
+                )
+            conversations = item.get('conversations')
+            if not isinstance(conversations, list):
+                raise ValueError(
+                    f'missing conversations list in {payload_path}: {item!r}'
+                )
+            records.append(
+                AgentRolloutRecord(
+                    item_id=str(item.get('item_id', '')),
+                    conversations=tuple(conversations),
+                    reward=float(item['reward']),
+                )
+            )
+    if not records:
+        raise ValueError(f'no rollout records found under {target_dir}')
+    return tuple(records)
+
+
+def summarize_agent_rollout_records(
+    records: tuple[AgentRolloutRecord, ...],
+) -> dict[str, float]:
+    if not records:
+        raise ValueError('records must not be empty')
+    rewards = [record.reward for record in records]
+    turn_counts = [len(record.conversations) for record in records]
+    return {
+        'num_records': float(len(records)),
+        'mean_reward': fmean(rewards),
+        'max_reward': max(rewards),
+        'min_reward': min(rewards),
+        'mean_conversation_turns': fmean(turn_counts),
+    }
+
+
+def build_agent_stage_end_eval_payload_from_rollout_logs(
+    *,
+    stage_id: str,
+    seen_task_scores: Mapping[str, float],
+    rollout_log_dir: Path,
+    workflow_quality: float,
+    step_id: str | None = None,
+) -> dict[str, object]:
+    records = load_agent_rollout_records(rollout_log_dir, step_id=step_id)
+    summary = summarize_agent_rollout_records(records)
+    payload = build_agent_stage_end_eval_payload(
+        stage_id=stage_id,
+        seen_task_scores=seen_task_scores,
+        trajectory_reward=summary['mean_reward'],
+        workflow_quality=workflow_quality,
+    )
+    payload['rollout_summary'] = summary
+    payload['rollout_log_dir'] = str(rollout_log_dir)
+    if step_id is not None:
+        payload['rollout_step_id'] = step_id
+    return payload
 
 
 def build_agent_suite_stage_specs(

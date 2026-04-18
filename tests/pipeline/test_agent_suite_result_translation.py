@@ -8,7 +8,11 @@ import unittest
 from continual_reasoning_gym.integration.agent_suite_bridge import (
     build_agent_family_result_payload,
     build_agent_stage_end_eval_payload,
+    build_agent_stage_end_eval_payload_from_rollout_logs,
     build_agent_suite_stage_stream_payload,
+    load_agent_rollout_records,
+    resolve_agent_rollout_step_dirs,
+    summarize_agent_rollout_records,
     write_agent_family_result_outputs,
 )
 
@@ -29,6 +33,63 @@ class AgentSuiteResultTranslationTest(unittest.TestCase):
                 trajectory_reward=0.3,
                 workflow_quality=0.6,
             )
+
+
+    def test_rollout_log_helpers_load_latest_step_and_translate_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / 'step2').mkdir()
+            (root / 'step10').mkdir()
+            (root / 'step2' / '0.json').write_text(
+                json.dumps([
+                    {
+                        'item_id': 'old',
+                        'conversations': [{'role': 'user', 'content': 'x'}],
+                        'reward': 0.1,
+                    }
+                ]),
+                encoding='utf-8',
+            )
+            (root / 'step10' / '0.json').write_text(
+                json.dumps([
+                    {
+                        'item_id': 'a',
+                        'conversations': [
+                            {'role': 'user', 'content': 'u'},
+                            {'role': 'assistant', 'content': 'v'},
+                        ],
+                        'reward': 0.8,
+                    },
+                    {
+                        'item_id': 'b',
+                        'conversations': [
+                            {'role': 'user', 'content': 'u'},
+                            {'role': 'assistant', 'content': 'v'},
+                            {'role': 'tool', 'content': 'w'},
+                        ],
+                        'reward': 0.6,
+                    },
+                ]),
+                encoding='utf-8',
+            )
+            self.assertEqual(
+                [path.name for path in resolve_agent_rollout_step_dirs(root)],
+                ['step2', 'step10'],
+            )
+            records = load_agent_rollout_records(root)
+            self.assertEqual([record.item_id for record in records], ['a', 'b'])
+            summary = summarize_agent_rollout_records(records)
+            self.assertAlmostEqual(summary['mean_reward'], 0.7)
+            self.assertAlmostEqual(summary['mean_conversation_turns'], 2.5)
+            payload = build_agent_stage_end_eval_payload_from_rollout_logs(
+                stage_id='web_navigation',
+                seen_task_scores={'web_navigation': 0.75},
+                rollout_log_dir=root,
+                workflow_quality=0.62,
+            )
+            self.assertAlmostEqual(payload['trajectory_reward'], 0.7)
+            self.assertAlmostEqual(payload['workflow_quality'], 0.62)
+            self.assertEqual(payload['rollout_summary'], summary)
 
     def test_family_result_payload_translates_stage_scores_to_perf_matrix(self) -> None:
         stage_payloads = [

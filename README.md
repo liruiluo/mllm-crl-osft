@@ -311,4 +311,4 @@ python tools/audit/audit_mllm_crl_upstream_sync.py \
 第二条路径是为了把旧 OSFT 正式 run 尽快纳入统一仓库口径，而不要求当下必须有空闲加速卡。
 
 - `continual_reasoning_gym/core/suites.py`：family-owned suite metadata（llm/vlm/agent、external roots、selected/deferred task groups）
-- `continual_reasoning_gym/integration/agent_suite_bridge.py`：agent suite 的 benchmark-owned bridge contract（stage stream、stage-end eval payload、family result translation）
+- `continual_reasoning_gym/integration/agent_suite_bridge.py`：agent suite 的 benchmark-owned bridge contract（stage stream、stage-end eval payload、family result translation），并开始对接 `AgentGym-RL` 的 `executer_logs/step*/rank.json` rollout 输出形状。
