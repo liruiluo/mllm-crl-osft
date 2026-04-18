@@ -47,13 +47,29 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.runtime_context',
         'install_runtime_context',
     ),
+    'build_agent_family_result_payload': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'build_agent_family_result_payload',
+    ),
+    'build_agent_stage_end_eval_payload': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'build_agent_stage_end_eval_payload',
+    ),
     'build_agent_suite_bridge_payload': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_bridge_payload',
     ),
+    'build_agent_suite_stage_stream_payload': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'build_agent_suite_stage_stream_payload',
+    ),
     'build_agent_suite_stage_specs': (
         'continual_reasoning_gym.integration.agent_suite_bridge',
         'build_agent_suite_stage_specs',
+    ),
+    'write_agent_family_result_outputs': (
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'write_agent_family_result_outputs',
     ),
     'AgentSuiteStageSpec': (
         'continual_reasoning_gym.integration.agent_suite_bridge',

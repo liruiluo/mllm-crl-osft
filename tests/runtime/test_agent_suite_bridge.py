@@ -32,6 +32,19 @@ class AgentSuiteBridgeTest(unittest.TestCase):
             ['digital_games', 'embodied_tasks'],
         )
         self.assertEqual(
-            [stage['stage_id'] for stage in payload['stages']],
+            payload['primary_metrics'],
+            [
+                'current_task_success',
+                'seen_task_retention',
+                'trajectory_reward',
+                'workflow_quality',
+            ],
+        )
+        self.assertEqual(
+            payload['stage_stream']['stage_order'],
+            ['web_navigation', 'deep_search', 'scientific_tasks'],
+        )
+        self.assertEqual(
+            [stage['stage_id'] for stage in payload['stage_stream']['stages']],
             ['web_navigation', 'deep_search', 'scientific_tasks'],
         )

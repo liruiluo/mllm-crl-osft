@@ -33,6 +33,11 @@ CASES = (
         'continual_reasoning_gym.core.adapters.splitlora.config',
         'SplitLoRAConfig',
     ),
+    (
+        'continual_reasoning_gym.integration',
+        'continual_reasoning_gym.integration.agent_suite_bridge',
+        'build_agent_suite_bridge_payload',
+    ),
 )
 
 

@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
+from statistics import fmean
+from typing import Mapping
 
 from continual_reasoning_gym.core.suites import (
     SuiteTaskGroupSpec,
     resolve_suite_spec,
     resolve_suite_task_groups,
 )
+from continual_reasoning_gym.evaluation.results import BenchmarkResultBundle
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,75 @@ def _task_group_to_stage_spec(
     )
 
 
+def build_agent_suite_stage_stream_payload() -> dict[str, object]:
+    stages = build_agent_suite_stage_specs()
+    return {
+        'suite_id': 'agent',
+        'source_format': 'agent_stage_stream_v1',
+        'stage_order': [stage.stage_id for stage in stages],
+        'stages': [
+            {
+                'stage_id': stage.stage_id,
+                'title': stage.title,
+                'external_task_names': list(stage.external_task_names),
+                'stage_end_eval_contract': stage.stage_end_eval_contract,
+                'result_translation_contract': stage.result_translation_contract,
+                'note': stage.note,
+            }
+            for stage in stages
+        ],
+    }
+
+
+def build_agent_stage_end_eval_payload(
+    *,
+    stage_id: str,
+    seen_task_scores: Mapping[str, float],
+    trajectory_reward: float,
+    workflow_quality: float,
+) -> dict[str, object]:
+    stage_specs = {
+        stage.stage_id: stage
+        for stage in build_agent_suite_stage_specs(selected_only=False)
+    }
+    if stage_id not in stage_specs:
+        raise ValueError(f'unknown agent suite stage_id: {stage_id!r}')
+    stage_spec = stage_specs[stage_id]
+    normalized_scores = {
+        str(task_name): float(score)
+        for task_name, score in seen_task_scores.items()
+    }
+    if stage_id not in normalized_scores:
+        raise ValueError(
+            'agent stage-end payload must contain the current stage score '
+            f'for stage_id={stage_id!r}'
+        )
+    selected_stage_ids = [
+        stage.stage_id for stage in build_agent_suite_stage_specs()
+    ]
+    seen_stage_ids = [
+        task_name
+        for task_name in selected_stage_ids
+        if task_name in normalized_scores
+    ]
+    seen_scores = [normalized_scores[task_name] for task_name in seen_stage_ids]
+    return {
+        'suite_id': 'agent',
+        'source_format': 'agent_stage_end_v1',
+        'stage_id': stage_spec.stage_id,
+        'title': stage_spec.title,
+        'external_task_names': list(stage_spec.external_task_names),
+        'stage_end_eval_contract': stage_spec.stage_end_eval_contract,
+        'result_translation_contract': stage_spec.result_translation_contract,
+        'current_task_success': normalized_scores[stage_id],
+        'seen_task_retention': fmean(seen_scores),
+        'trajectory_reward': float(trajectory_reward),
+        'workflow_quality': float(workflow_quality),
+        'seen_task_scores': normalized_scores,
+        'note': stage_spec.note,
+    }
+
+
 def build_agent_suite_bridge_payload() -> dict[str, object]:
     spec = resolve_suite_spec('agent')
     selected_groups = resolve_suite_task_groups(
@@ -70,19 +144,7 @@ def build_agent_suite_bridge_payload() -> dict[str, object]:
         'deferred_task_group_ids': [
             group.group_id for group in deferred_groups
         ],
-        'stages': [
-            {
-                'stage_id': stage.stage_id,
-                'title': stage.title,
-                'external_task_names': list(stage.external_task_names),
-                'stage_end_eval_contract': stage.stage_end_eval_contract,
-                'result_translation_contract': (
-                    stage.result_translation_contract
-                ),
-                'note': stage.note,
-            }
-            for stage in build_agent_suite_stage_specs()
-        ],
+        'stage_stream': build_agent_suite_stage_stream_payload(),
         'primary_metrics': [
             'current_task_success',
             'seen_task_retention',
@@ -91,3 +153,96 @@ def build_agent_suite_bridge_payload() -> dict[str, object]:
         ],
         'note': spec.note,
     }
+
+
+def build_agent_family_result_payload(
+    stage_payloads: list[dict[str, object]] | tuple[dict[str, object], ...],
+) -> dict[str, object]:
+    if not stage_payloads:
+        raise ValueError('stage_payloads must not be empty')
+    stage_order = [stage.stage_id for stage in build_agent_suite_stage_specs()]
+    ordered_task_names: list[str] = []
+    ordered_stage_payloads: list[dict[str, object]] = []
+    for expected_stage_id in stage_order:
+        payload = next(
+            (
+                item
+                for item in stage_payloads
+                if item.get('stage_id') == expected_stage_id
+            ),
+            None,
+        )
+        if payload is None:
+            break
+        ordered_task_names.append(expected_stage_id)
+        ordered_stage_payloads.append(payload)
+    if not ordered_stage_payloads:
+        raise ValueError('no recognized agent stage payloads found')
+
+    performance_matrix: list[list[float | None]] = [
+        [None for _ in ordered_task_names]
+        for _ in ordered_task_names
+    ]
+    for row_index, payload in enumerate(ordered_stage_payloads):
+        seen_scores = payload.get('seen_task_scores', {})
+        assert isinstance(seen_scores, dict)
+        for column_index, task_name in enumerate(ordered_task_names):
+            if task_name in seen_scores:
+                performance_matrix[row_index][column_index] = float(
+                    seen_scores[task_name]
+                )
+
+    bundle = BenchmarkResultBundle(
+        method_id='agent_suite',
+        task_names=ordered_task_names,
+        performance_matrix=performance_matrix,
+    )
+    summary = bundle.summarize()
+    summary.update(
+        {
+            'CurrentTaskSuccessAvg': fmean(
+                float(payload['current_task_success'])
+                for payload in ordered_stage_payloads
+            ),
+            'SeenTaskRetentionAvg': fmean(
+                float(payload['seen_task_retention'])
+                for payload in ordered_stage_payloads
+            ),
+            'TrajectoryRewardAvg': fmean(
+                float(payload['trajectory_reward'])
+                for payload in ordered_stage_payloads
+            ),
+            'WorkflowQualityAvg': fmean(
+                float(payload['workflow_quality'])
+                for payload in ordered_stage_payloads
+            ),
+        }
+    )
+    return {
+        'suite_id': 'agent',
+        'source_format': 'agent_family_result_v1',
+        'task_names': ordered_task_names,
+        'performance_matrix': performance_matrix,
+        'stage_payloads': ordered_stage_payloads,
+        'summary': summary,
+    }
+
+
+def write_agent_family_result_outputs(
+    stage_payloads: list[dict[str, object]] | tuple[dict[str, object], ...],
+    *,
+    normalized_output_path: Path,
+    summary_output_path: Path,
+) -> dict[str, object]:
+    payload = build_agent_family_result_payload(stage_payloads)
+    normalized_output_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_output_path.parent.mkdir(parents=True, exist_ok=True)
+    normalized_output_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding='utf-8',
+    )
+    summary_output_path.write_text(
+        json.dumps(payload['summary'], ensure_ascii=False, indent=2),
+        encoding='utf-8',
+    )
+    return payload
