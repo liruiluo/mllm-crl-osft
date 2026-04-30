@@ -4,3 +4,4 @@
 
 - `tools/` = Python 工具型 CLI
 - `example_scripts/` = shell 启动配方
+- `vlm/` = VLM VERL canonical runner shell 配方
