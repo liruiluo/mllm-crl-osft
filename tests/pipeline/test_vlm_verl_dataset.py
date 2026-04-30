@@ -166,6 +166,39 @@ class VlmVerlDatasetTest(unittest.TestCase):
         self.assertIn('actor_rollout_ref.rollout.n=2', result.stdout)
         self.assertIn('trainer.total_training_steps=1', result.stdout)
 
+
+    def test_vlm_verl_npu_runner_prints_npu_command(self) -> None:
+        result = subprocess.run(
+            [
+                'bash',
+                str(
+                    REPO_ROOT
+                    / 'example_scripts/vlm/run_visulogic_verl_vanilla_multitask_8npu.sh'
+                ),
+                '--smoke',
+                '--print-command',
+            ],
+            cwd=REPO_ROOT,
+            env={
+                'PATH': '/usr/bin:/bin',
+                'WORKSPACE_ROOT': '/root/Downloads/projects/crl-benchmark-workspace',
+                'CRG_ROOT': '/root/Downloads/projects/crl-benchmark-workspace/continual-reasoning-gym',
+                'VERL_ROOT': '/root/Downloads/projects/crl-benchmark-workspace/verl',
+                'PYTHON_BIN': 'python3',
+                'RUN_TAG': 'npu-unit',
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('trainer.device=npu', result.stdout)
+        self.assertIn('ASCEND_RT_VISIBLE_DEVICES="0,1,2,3,4,5,6,7"', result.stdout)
+        self.assertIn('python3" -m verl.trainer.main_ppo', result.stdout)
+        self.assertIn('trainer.n_gpus_per_node=8', result.stdout)
+        self.assertIn('trainer.total_training_steps=1', result.stdout)
+        self.assertNotIn('openrlhf.cli.train_ppo_ray', result.stdout)
+
     def test_prepare_cli_self_test(self) -> None:
         result = subprocess.run(
             [

@@ -1,0 +1,22 @@
+# Canonical VLM vanilla-multitask VERL NPU runner defaults.
+
+framework: verl
+taxonomy: VLM vanilla-multitask
+device: npu
+workspace_root: /root/Downloads/projects/crl-benchmark-workspace
+model: /root/Downloads/projects/crl-benchmark-workspace/models/Qwen2.5-VL-7B-Instruct
+input_jsonl: /root/Downloads/projects/crl-benchmark-workspace/external-data/VisuLogic-Train/visulogic_train_qwen.jsonl
+image_root: /root/Downloads/projects/crl-benchmark-workspace/external-data/VisuLogic-Train/images
+image_uri_root: file:///root/Downloads/projects/crl-benchmark-workspace/external-data/VisuLogic-Train/images
+run_root: /root/Downloads/projects/crl-benchmark-workspace/runs/vlm_verl/visulogic_verl_multitask_npu
+ascend_visible_devices: 0,1,2,3,4,5,6,7
+trainer:
+  device: npu
+  n_gpus_per_node: 8
+  nnodes: 1
+  total_epochs: 1
+rollout:
+  name: vllm
+  tensor_model_parallel_size: 4
+  n: 5
+  gpu_memory_utilization: 0.5

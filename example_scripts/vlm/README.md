@@ -7,6 +7,7 @@
 ```bash
 ./example_scripts/vlm/run_visulogic_verl_vanilla_multitask_8gpu.sh --print-command
 ./example_scripts/vlm/run_visulogic_verl_vanilla_multitask_8gpu.sh --check-ready --prepare-data --smoke --foreground
+./example_scripts/vlm/run_visulogic_verl_vanilla_multitask_8npu.sh --check-ready --prepare-data --smoke --foreground
 ```
 
 边界：
