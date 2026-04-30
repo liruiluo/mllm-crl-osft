@@ -94,6 +94,7 @@ if [[ "$SMOKE" == 1 ]]; then
 fi
 
 source_ascend_env() {
+  set +u
   if [[ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]]; then
     # shellcheck disable=SC1091
     source /usr/local/Ascend/ascend-toolkit/set_env.sh
@@ -102,6 +103,7 @@ source_ascend_env() {
     # shellcheck disable=SC1091
     source /usr/local/Ascend/nnal/atb/set_env.sh
   fi
+  set -u
   export USE_OPTIMIZED_MODEL="${USE_OPTIMIZED_MODEL:-0}"
   export RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES=1
   export ASCEND_RT_VISIBLE_DEVICES="$ASCEND_VISIBLE_DEVICES"
