@@ -12,6 +12,7 @@ RUN_ROOT="${RUN_ROOT:-${WORKSPACE_ROOT}/runs/vlm_verl/visulogic_verl_multitask_n
 RUN_TAG="${RUN_TAG:-$(date +%Y%m%d-%H%M%S)}"
 DATA_ROOT="${DATA_ROOT:-${RUN_ROOT}/data}"
 RESULT_ROOT="${RESULT_ROOT:-${RUN_ROOT}/results/qwen2_5vl7b_${RUN_TAG}}"
+TIKTOKEN_ENCODINGS_BASE="${TIKTOKEN_ENCODINGS_BASE:-${RUN_ROOT}/tiktoken_cache}"
 ASCEND_VISIBLE_DEVICES="${ASCEND_VISIBLE_DEVICES:-0,1,2,3,4,5,6,7}"
 N_GPUS_PER_NODE="${N_GPUS_PER_NODE:-8}"
 TRAIN_BATCH_SIZE="${TRAIN_BATCH_SIZE:-128}"
@@ -108,6 +109,16 @@ source_ascend_env() {
   export RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES=1
   export ASCEND_RT_VISIBLE_DEVICES="$ASCEND_VISIBLE_DEVICES"
   export HCCL_NPU_SOCKET_PORT_RANGE="${HCCL_NPU_SOCKET_PORT_RANGE:-61000-61050}"
+  export TIKTOKEN_ENCODINGS_BASE="$TIKTOKEN_ENCODINGS_BASE"
+}
+
+bootstrap_harmony_cache() {
+  mkdir -p "$TIKTOKEN_ENCODINGS_BASE"
+  PYTHONPATH="${CRG_ROOT}:${VERL_ROOT}:${PYTHONPATH:-}" "$PYTHON_BIN" - <<PY
+from continual_reasoning_gym.integration.harmony_bootstrap import ensure_harmony_runtime_ready
+cache_dir = ensure_harmony_runtime_ready("$TIKTOKEN_ENCODINGS_BASE")
+print(f"OK harmony_cache={cache_dir}")
+PY
 }
 
 require_path() {
@@ -150,6 +161,7 @@ check_ready() {
   PYTHONPATH="${CRG_ROOT}:${VERL_ROOT}:${PYTHONPATH:-}" \
     "$PYTHON_BIN" "$CRG_ROOT/tools/prepare/prepare_visulogic_verl_dataset.py" \
       --self-test >/tmp/visulogic_verl_npu_self_test.json
+  bootstrap_harmony_cache
   check_import datasets
   check_import pyarrow
   check_import qwen_vl_utils
@@ -185,6 +197,7 @@ export USE_OPTIMIZED_MODEL="\${USE_OPTIMIZED_MODEL:-0}"
 export RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES=1
 export ASCEND_RT_VISIBLE_DEVICES="$ASCEND_VISIBLE_DEVICES"
 export HCCL_NPU_SOCKET_PORT_RANGE="\${HCCL_NPU_SOCKET_PORT_RANGE:-61000-61050}"
+export TIKTOKEN_ENCODINGS_BASE="$TIKTOKEN_ENCODINGS_BASE"
 cd "$VERL_ROOT"
 PYTHONPATH="$CRG_ROOT:$VERL_ROOT:\${PYTHONPATH:-}" "$PYTHON_BIN" -m verl.trainer.main_ppo \\
   algorithm.adv_estimator=grpo \\
@@ -233,6 +246,13 @@ PYTHONPATH="$CRG_ROOT:$VERL_ROOT:\${PYTHONPATH:-}" "$PYTHON_BIN" -m verl.trainer
   trainer.save_freq=$SAVE_FREQ \\
   trainer.test_freq=$TEST_FREQ \\
   trainer.total_epochs=$TOTAL_EPOCHS \\
+  ++ray_kwargs.ray_init.runtime_env.env_vars.TIKTOKEN_ENCODINGS_BASE="$TIKTOKEN_ENCODINGS_BASE" \
+  ++ray_kwargs.ray_init.runtime_env.env_vars.PYTHONPATH="$CRG_ROOT:$VERL_ROOT:${PYTHONPATH:-}" \
+  ++ray_kwargs.ray_init.runtime_env.env_vars.LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
+  ++ray_kwargs.ray_init.runtime_env.env_vars.PATH="${PATH:-}" \
+  ++ray_kwargs.ray_init.runtime_env.env_vars.ASCEND_HOME_PATH="${ASCEND_HOME_PATH:-}" \
+  ++ray_kwargs.ray_init.runtime_env.env_vars.ASCEND_OPP_PATH="${ASCEND_OPP_PATH:-}" \
+  ++ray_kwargs.ray_init.runtime_env.env_vars.ATB_HOME_PATH="${ATB_HOME_PATH:-}" \
   trainer.default_local_dir="$RESULT_ROOT"$(smoke_overrides)
 EOF
 }
@@ -242,6 +262,9 @@ if [[ "$CHECK_READY" == 1 ]]; then
 fi
 if [[ "$PREPARE_DATA" == 1 ]]; then
   run_prepare_data
+fi
+if [[ "$PRINT_COMMAND" != 1 ]]; then
+  bootstrap_harmony_cache
 fi
 COMMAND="$(build_command)"
 if [[ "$PRINT_COMMAND" == 1 ]]; then

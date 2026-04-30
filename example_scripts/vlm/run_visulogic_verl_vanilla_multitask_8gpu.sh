@@ -11,6 +11,7 @@ RUN_ROOT="${RUN_ROOT:-/workspace/runs/crl-benchmark/vlm_verl/visulogic_verl_mult
 RUN_TAG="${RUN_TAG:-$(date +%Y%m%d-%H%M%S)}"
 DATA_ROOT="${DATA_ROOT:-${RUN_ROOT}/data}"
 RESULT_ROOT="${RESULT_ROOT:-${RUN_ROOT}/results/qwen2_5vl7b_${RUN_TAG}}"
+TIKTOKEN_ENCODINGS_BASE="${TIKTOKEN_ENCODINGS_BASE:-${RUN_ROOT}/tiktoken_cache}"
 TRAIN_BATCH_SIZE="${TRAIN_BATCH_SIZE:-128}"
 VAL_BATCH_SIZE="${VAL_BATCH_SIZE:-128}"
 PPO_MINI_BATCH_SIZE="${PPO_MINI_BATCH_SIZE:-128}"
@@ -83,6 +84,15 @@ if [[ "$SMOKE" == 1 ]]; then
   TEST_FREQ=1
 fi
 
+bootstrap_harmony_cache() {
+  mkdir -p "$TIKTOKEN_ENCODINGS_BASE"
+  PYTHONPATH="${CRG_ROOT}:${VERL_ROOT}:${PYTHONPATH:-}" "$PYTHON_BIN" - <<PY
+from continual_reasoning_gym.integration.harmony_bootstrap import ensure_harmony_runtime_ready
+cache_dir = ensure_harmony_runtime_ready("$TIKTOKEN_ENCODINGS_BASE")
+print(f"OK harmony_cache={cache_dir}")
+PY
+}
+
 require_path() {
   local path="$1"
   if [[ ! -e "$path" ]]; then
@@ -112,6 +122,7 @@ check_ready() {
   PYTHONPATH="${CRG_ROOT}:${PYTHONPATH:-}" \
     "$PYTHON_BIN" "$CRG_ROOT/tools/prepare/prepare_visulogic_verl_dataset.py" \
       --self-test >/tmp/visulogic_verl_self_test.json
+  bootstrap_harmony_cache
   PYTHONPATH="${VERL_ROOT}:${PYTHONPATH:-}" "$PYTHON_BIN" - <<'PY'
 import importlib
 for name in ('verl.trainer.main_ppo', 'qwen_vl_utils', 'datasets', 'pyarrow'):
@@ -138,6 +149,7 @@ EOF
 build_command() {
   cat <<EOF
 cd "$VERL_ROOT"
+export TIKTOKEN_ENCODINGS_BASE="$TIKTOKEN_ENCODINGS_BASE"
 PYTHONPATH="$CRG_ROOT:$VERL_ROOT:\${PYTHONPATH:-}" "$PYTHON_BIN" -m verl.trainer.main_ppo \\
   algorithm.adv_estimator=grpo \\
   data.train_files="$DATA_ROOT/train.parquet" \\
@@ -178,6 +190,8 @@ PYTHONPATH="$CRG_ROOT:$VERL_ROOT:\${PYTHONPATH:-}" "$PYTHON_BIN" -m verl.trainer
   trainer.save_freq=$SAVE_FREQ \\
   trainer.test_freq=$TEST_FREQ \\
   trainer.total_epochs=$TOTAL_EPOCHS \\
+  ++ray_kwargs.ray_init.runtime_env.env_vars.TIKTOKEN_ENCODINGS_BASE="$TIKTOKEN_ENCODINGS_BASE" \
+  ++ray_kwargs.ray_init.runtime_env.env_vars.PYTHONPATH="$CRG_ROOT:$VERL_ROOT:${PYTHONPATH:-}" \
   trainer.default_local_dir="$RESULT_ROOT"$(smoke_overrides)
 EOF
 }
@@ -187,6 +201,9 @@ if [[ "$CHECK_READY" == 1 ]]; then
 fi
 if [[ "$PREPARE_DATA" == 1 ]]; then
   run_prepare_data
+fi
+if [[ "$PRINT_COMMAND" != 1 ]]; then
+  bootstrap_harmony_cache
 fi
 COMMAND="$(build_command)"
 if [[ "$PRINT_COMMAND" == 1 ]]; then
