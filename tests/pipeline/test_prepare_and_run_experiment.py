@@ -20,7 +20,9 @@ from continual_reasoning_gym.evaluation import (
     build_single_task_eval_config,
     continual_learning_metrics,
     detect_visible_accelerator_count,
+    evaluate_checkpoint_cl,
     parse_visible_device_count,
+    resolve_closure_task_names,
     resolve_eval_task_names,
     select_target_steps,
 )
@@ -37,6 +39,9 @@ from continual_reasoning_gym.core.task_lifecycle import (
     current_task_name,
     install_task_switch_hook,
     resolve_initial_task_name,
+)
+from tools.eval.evaluate_checkpoint_cl import (
+    build_parser as build_checkpoint_eval_parser,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -1097,6 +1102,239 @@ class CheckpointEvalHelpersTest(unittest.TestCase):
                 available_steps=[5, 6],
             ),
             ['task_a', 'task_b'],
+        )
+
+    def test_resolve_closure_task_names_uses_exact_diagonal_steps(
+        self,
+    ) -> None:
+        self.assertEqual(
+            resolve_closure_task_names(
+                ['task_a', 'task_b', 'task_c', 'task_d'],
+                tasks=None,
+                available_steps=[100, 200],
+                steps_per_task=50,
+            ),
+            ['task_b', 'task_d'],
+        )
+
+    def test_checkpoint_eval_cli_defaults_to_closure_without_baseline(
+        self,
+    ) -> None:
+        args = build_checkpoint_eval_parser().parse_args(
+            [
+                '--method',
+                'vanilla',
+                '--repo-root',
+                '/tmp/repo',
+                '--exp-dir',
+                '/tmp/exp',
+                '--out',
+                '/tmp/out.json',
+            ]
+        )
+        self.assertEqual(args.eval_mode, 'closure')
+        self.assertIsNone(args.baseline)
+
+    @mock.patch(
+        'continual_reasoning_gym.evaluation.checkpoint_eval.'
+        'evaluate_single_task_checkpoint'
+    )
+    @mock.patch(
+        'continual_reasoning_gym.evaluation.checkpoint_eval.'
+        'extract_train_log_diagonal_scores'
+    )
+    @mock.patch(
+        'continual_reasoning_gym.evaluation.checkpoint_eval.list_global_steps'
+    )
+    @mock.patch(
+        'continual_reasoning_gym.evaluation.checkpoint_eval.load_exp_config'
+    )
+    def test_evaluate_checkpoint_cl_closure_materializes_diagonal_and_final_row(
+        self,
+        mock_load_exp_config,
+        mock_list_global_steps,
+        mock_extract_train_log_diagonal_scores,
+        mock_evaluate_single_task_checkpoint,
+    ) -> None:
+        if OmegaConf is None:
+            self.skipTest('omegaconf not installed in this test environment')
+
+        mock_load_exp_config.return_value = OmegaConf.create(
+            {
+                'reasoning_gym': {
+                    'datasets': {
+                        'task_a': {},
+                        'task_b': {},
+                        'task_c': {},
+                    }
+                },
+                'crl': {
+                    'steps_per_task': 50,
+                },
+            }
+        )
+        mock_list_global_steps.return_value = [50, 100, 150]
+        mock_extract_train_log_diagonal_scores.return_value = {}
+
+        def fake_evaluate_single_task_checkpoint(**kwargs):
+            task_name = kwargs['task_name']
+            checkpoint_steps = kwargs['checkpoint_steps']
+            expected = {
+                'task_a': {
+                    'steps': [50, 150],
+                    'scores': [0.11, 0.71],
+                },
+                'task_b': {
+                    'steps': [100, 150],
+                    'scores': [0.22, 0.82],
+                },
+                'task_c': {
+                    'steps': [150],
+                    'scores': [0.93],
+                },
+            }
+            self.assertEqual(
+                checkpoint_steps,
+                expected[task_name]['steps'],
+            )
+            return expected[task_name]['scores'], None
+
+        mock_evaluate_single_task_checkpoint.side_effect = (
+            fake_evaluate_single_task_checkpoint
+        )
+
+        payload = evaluate_checkpoint_cl(
+            method_id='vanilla',
+            repo_root=REPO_ROOT,
+            benchmark_root=REPO_ROOT,
+            exp_dir=REPO_ROOT,
+            eval_mode='closure',
+            selection='exact',
+            val_size_per_task=8,
+            val_batch_size=None,
+            baseline_enabled=False,
+            metric='mean@1',
+            steps=None,
+            tasks=None,
+            single_task_exp=None,
+            rollout_gpu_memory_utilization=None,
+        )
+
+        self.assertEqual(payload['tasks'], ['task_a', 'task_b', 'task_c'])
+        self.assertEqual(payload['selected_checkpoint_steps'], [50, 100, 150])
+        self.assertEqual(payload['final_checkpoint_step'], 150)
+        self.assertIsNone(payload['baseline'])
+        self.assertEqual(
+            payload['perf'],
+            [
+                [0.11, None, None],
+                [None, 0.22, None],
+                [0.71, 0.82, 0.93],
+            ],
+        )
+        self.assertEqual(
+            payload['selected_diagonal_sources'],
+            ['checkpoint', 'checkpoint', 'checkpoint'],
+        )
+        self.assertEqual(
+            payload['cl_metrics'],
+            {
+                'avg_success_rate': 0.82,
+                'zero_shot_forward_transfer': None,
+                'learning_forward_transfer': None,
+                'backward_transfer': 0.6,
+            },
+        )
+
+    @mock.patch(
+        'continual_reasoning_gym.evaluation.checkpoint_eval.'
+        'evaluate_single_task_checkpoint'
+    )
+    @mock.patch(
+        'continual_reasoning_gym.evaluation.checkpoint_eval.'
+        'extract_train_log_diagonal_scores'
+    )
+    @mock.patch(
+        'continual_reasoning_gym.evaluation.checkpoint_eval.list_global_steps'
+    )
+    @mock.patch(
+        'continual_reasoning_gym.evaluation.checkpoint_eval.load_exp_config'
+    )
+    def test_evaluate_checkpoint_cl_closure_prefers_train_log_diagonal(
+        self,
+        mock_load_exp_config,
+        mock_list_global_steps,
+        mock_extract_train_log_diagonal_scores,
+        mock_evaluate_single_task_checkpoint,
+    ) -> None:
+        if OmegaConf is None:
+            self.skipTest('omegaconf not installed in this test environment')
+
+        mock_load_exp_config.return_value = OmegaConf.create(
+            {
+                'reasoning_gym': {
+                    'datasets': {
+                        'task_a': {},
+                        'task_b': {},
+                        'task_c': {},
+                    }
+                },
+                'crl': {
+                    'steps_per_task': 50,
+                },
+            }
+        )
+        mock_list_global_steps.return_value = [150]
+        mock_extract_train_log_diagonal_scores.return_value = {
+            50: 0.11,
+            100: 0.22,
+            150: 0.33,
+        }
+
+        def fake_evaluate_single_task_checkpoint(**kwargs):
+            self.assertEqual(kwargs['checkpoint_steps'], [150])
+            expected = {
+                'task_a': [0.71],
+                'task_b': [0.82],
+                'task_c': [0.93],
+            }
+            return expected[kwargs['task_name']], None
+
+        mock_evaluate_single_task_checkpoint.side_effect = (
+            fake_evaluate_single_task_checkpoint
+        )
+
+        payload = evaluate_checkpoint_cl(
+            method_id='vanilla',
+            repo_root=REPO_ROOT,
+            benchmark_root=REPO_ROOT,
+            exp_dir=REPO_ROOT,
+            eval_mode='closure',
+            selection='exact',
+            val_size_per_task=8,
+            val_batch_size=None,
+            baseline_enabled=False,
+            metric='mean@1',
+            steps=None,
+            tasks=None,
+            single_task_exp=None,
+            rollout_gpu_memory_utilization=None,
+        )
+
+        self.assertEqual(payload['tasks'], ['task_a', 'task_b', 'task_c'])
+        self.assertEqual(payload['selected_checkpoint_steps'], [50, 100, 150])
+        self.assertEqual(
+            payload['selected_diagonal_sources'],
+            ['train_log', 'train_log', 'train_log'],
+        )
+        self.assertEqual(payload['final_checkpoint_step'], 150)
+        self.assertEqual(
+            payload['perf'],
+            [
+                [0.11, None, None],
+                [None, 0.22, None],
+                [0.71, 0.82, 0.93],
+            ],
         )
 
     def test_continual_learning_metrics_matches_reference_fixture(

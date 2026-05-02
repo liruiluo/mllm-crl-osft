@@ -61,6 +61,20 @@ SplitLoRA, EWC, FIRE, ReDo, Muon, and Prompt Replay should inherit this
 - If multiple methods start from the same initial model and use the same task/eval contract, they should reuse one shared per-task baseline cache/result across methods.
 - Only break this sharing when the initial model or actual eval contract changes.
 
+### Checkpoint-eval closure mode note
+
+- The default benchmark-owned checkpoint eval path is now `eval_mode=closure`, not a square full matrix.
+- `closure` evaluates only:
+  1. the **task-aligned diagonal** (`task_i @ checkpoint_i`)
+  2. the **final row** (`all tasks @ final checkpoint`)
+- Default `closure` leaves `baseline` off unless explicitly requested.
+- `full_matrix` remains available, but only as an explicit research-analysis mode.
+- Current official closure therefore prioritizes:
+  - `R_ii`
+  - `ACC`
+  - `BWT`
+- `FWT` is not part of the default closure bar until a stable **non-CRL single-task reference suite** exists; without that reference, forcing `FWT` into default closure only bloats eval wall-clock without improving protocol clarity.
+
 ### Related script note
 
 The substrate repo currently exposes a small `example_scripts/reasoning_gym/`

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import importlib
 import json
 import os
@@ -31,9 +32,26 @@ METRIC_KEY_RE = re.compile(
     r'^(?P<section>val-(?:core|aux))/(?P<data_source>[^/]+)/'
     r'(?P<var_name>[^/]+)/(?P<metric_name>[^/]+)$'
 )
+TRAINING_GLOBAL_STEP_RE = re.compile(r'training/global_step:(\d+)')
 ROLLOUT_GPU_UTIL_DEFAULT = 0.35
 MIN_TRANSFER_ROWS = 2
 SHARED_BASELINE_CACHE_VERSION = 1
+RAY_RUNTIME_ENV_PASSTHROUGH_KEYS = (
+    'PYTHONPATH',
+    'LD_LIBRARY_PATH',
+    'PATH',
+    'ASCEND_HOME_PATH',
+    'ASCEND_OPP_PATH',
+    'ASCEND_AICPU_PATH',
+    'ASCEND_TOOLKIT_HOME',
+    'ASCEND_CUSTOM_OPP_PATH',
+    'ATB_HOME_PATH',
+    'TIKTOKEN_ENCODINGS_BASE',
+    'TIKTOKEN_RS_CACHE_DIR',
+    'CUDA_VISIBLE_DEVICES',
+    'NPU_VISIBLE_DEVICES',
+    'ASCEND_RT_VISIBLE_DEVICES',
+)
 
 
 def parse_visible_device_count(raw_value: str | None) -> int | None:
@@ -70,6 +88,17 @@ def detect_visible_accelerator_count() -> int | None:
     if callable(is_available) and is_available() and callable(device_count):
         return int(device_count())
     return None
+
+
+def merge_runtime_env_passthrough_env_vars(
+    runtime_env_env_vars: dict[str, object] | None,
+) -> dict[str, object]:
+    merged = dict(runtime_env_env_vars or {})
+    for env_key in RAY_RUNTIME_ENV_PASSTHROUGH_KEYS:
+        env_value = os.environ.get(env_key)
+        if env_value:
+            merged[env_key] = env_value
+    return merged
 
 
 def resolve_shared_baseline_source_method_id(method_id: str) -> str:
@@ -490,6 +519,127 @@ def resolve_eval_task_names(
     return list(full_task_order)
 
 
+def resolve_closure_task_names(
+    full_task_order: list[str],
+    *,
+    tasks: list[str] | None,
+    available_steps: list[int],
+    steps_per_task: int,
+) -> list[str]:
+    if tasks:
+        return resolve_eval_task_names(
+            full_task_order,
+            tasks=tasks,
+            available_steps=available_steps,
+        )
+
+    if not available_steps:
+        return list(full_task_order)
+
+    exact_indices = [
+        task_index
+        for task_index, _task_name in enumerate(full_task_order)
+        if steps_per_task * (task_index + 1) in available_steps
+    ]
+    if exact_indices:
+        if len(exact_indices) < len(full_task_order):
+            subset = [full_task_order[index] for index in exact_indices]
+            print(
+                '[checkpoint_eval] closure partial run: '
+                f'diagonal checkpoints available for '
+                f'{len(subset)}/{len(full_task_order)} tasks; '
+                f'using tasks: {subset}'
+            )
+            return subset
+        return list(full_task_order)
+
+    inferred_indices = sorted({
+        min(
+            range(len(full_task_order)),
+            key=lambda index: (
+                abs(steps_per_task * (index + 1) - step),
+                index,
+            ),
+        )
+        for step in available_steps
+    })
+    subset = [full_task_order[index] for index in inferred_indices]
+    print(
+        '[checkpoint_eval] closure partial run: '
+        'no exact diagonal checkpoints available; '
+        f'inferred task subset from available steps {available_steps}: '
+        f'{subset}'
+    )
+    return subset
+
+
+def resolve_train_run_log_path(exp_dir: Path) -> Path | None:
+    candidates = [
+        exp_dir.parent / 'logs' / 'run.log',
+        exp_dir.parent.parent / 'logs' / 'run.log',
+        exp_dir.parent / 'logs' / 'train.log',
+        exp_dir.parent.parent / 'logs' / 'train.log',
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def parse_metrics_from_run_log_line(line: str) -> dict[str, float]:
+    metrics: dict[str, float] = {}
+    for segment in line.split(' - '):
+        if ':' not in segment:
+            continue
+        key, value = segment.split(':', 1)
+        key = key.strip()
+        value = value.strip()
+        if not key or '/' not in key:
+            continue
+        try:
+            metrics[key] = float(value)
+        except ValueError:
+            continue
+    return metrics
+
+
+def extract_train_log_diagonal_scores(
+    *,
+    exp_dir: Path,
+    target_steps: list[int],
+    metric: str,
+) -> dict[int, float]:
+    run_log_path = resolve_train_run_log_path(exp_dir)
+    if run_log_path is None:
+        return {}
+
+    pending_steps = {int(step) for step in target_steps}
+    scores_by_step: dict[int, float] = {}
+    for raw_line in run_log_path.read_text(
+        encoding='utf-8',
+        errors='ignore',
+    ).splitlines():
+        match = TRAINING_GLOBAL_STEP_RE.search(raw_line)
+        if match is None:
+            continue
+        step = int(match.group(1))
+        if step not in pending_steps:
+            continue
+        metrics = parse_metrics_from_run_log_line(raw_line)
+        if not metrics:
+            continue
+        try:
+            score = extract_primary_metric(
+                metrics,
+                metric=metric,
+                data_source='reasoning_gym',
+            )
+        except ValueError:
+            continue
+        scores_by_step[step] = float(score)
+    return scores_by_step
+
+
 def metric_priority(metric_name: str) -> tuple[int, int]:
     prefix_order = {'mean': 0, 'maj': 1, 'best': 2}
     prefix = metric_name.split('@', 1)[0]
@@ -573,10 +723,22 @@ def ensure_ray_initialized(config) -> None:
     ray_init_kwargs = config.ray_kwargs.get('ray_init', {})
     runtime_env_kwargs = ray_init_kwargs.get('runtime_env', {})
     runtime_env = OmegaConf.merge(default_runtime_env, runtime_env_kwargs)
+    runtime_env_container = OmegaConf.to_container(
+        runtime_env,
+        resolve=False,
+    ) or {}
+    if not isinstance(runtime_env_container, dict):
+        raise TypeError(
+            'ray runtime_env must materialize to a mapping; '
+            f'got {type(runtime_env_container).__name__}'
+        )
+    runtime_env_container['env_vars'] = merge_runtime_env_passthrough_env_vars(
+        runtime_env_container.get('env_vars')
+    )
     ray_init_kwargs = OmegaConf.create(
         {
             **ray_init_kwargs,
-            'runtime_env': runtime_env,
+            'runtime_env': runtime_env_container,
         }
     )
     ray.init(**OmegaConf.to_container(ray_init_kwargs))
@@ -610,6 +772,7 @@ def load_exp_config(
 def build_single_task_eval_config(
     base_config,
     *,
+    method_id: str | None = None,
     task_name: str,
     val_size_per_task: int,
     val_batch_size: int | None,
@@ -678,6 +841,18 @@ def build_single_task_eval_config(
         )
         config.data.validation_shuffle = False
         config.trainer.logger = ['console']
+        actor_checkpoint_cfg = OmegaConf.select(
+            config,
+            'actor_rollout_ref.actor.checkpoint',
+        )
+        if actor_checkpoint_cfg is None:
+            config.actor_rollout_ref.actor.checkpoint = OmegaConf.create(
+                {}
+            )
+        config.actor_rollout_ref.actor.checkpoint.load_contents = [
+            'model'
+        ]
+        config.actor_rollout_ref.actor.checkpoint.save_contents = []
         rollout_cfg = OmegaConf.select(config, 'actor_rollout_ref.rollout')
         if rollout_cfg is not None:
             config.actor_rollout_ref.rollout.enforce_eager = True
@@ -700,6 +875,25 @@ def build_single_task_eval_config(
             config.actor_rollout_ref.rollout.gpu_memory_utilization = float(
                 rollout_gpu_memory_utilization
             )
+        if rollout_cfg is not None:
+            try:
+                from verl.workers.config.rollout import (  # noqa: PLC0415
+                    RolloutConfig,
+                )
+            except Exception:  # pragma: no cover
+                RolloutConfig = None
+            if RolloutConfig is not None:
+                allowed_rollout_keys = set(
+                    inspect.signature(RolloutConfig).parameters
+                )
+                stale_rollout_keys = [
+                    key
+                    for key in list(config.actor_rollout_ref.rollout.keys())
+                    if not key.startswith('_')
+                    and key not in allowed_rollout_keys
+                ]
+                for key in stale_rollout_keys:
+                    del config.actor_rollout_ref.rollout[key]
         if smoke_mode:
             current_max_response_length = int(
                 OmegaConf.select(
@@ -725,12 +919,13 @@ def build_single_task_eval_config(
                 1,
                 min(current_n_gpus_per_node, visible_accelerators),
             )
-        eval_support = load_eval_support_module(method_id)
-        if eval_support is not None and hasattr(
-            eval_support,
-            'prepare_eval_config',
-        ):
-            config = eval_support.prepare_eval_config(config)
+        if method_id is not None:
+            eval_support = load_eval_support_module(method_id)
+            if eval_support is not None and hasattr(
+                eval_support,
+                'prepare_eval_config',
+            ):
+                config = eval_support.prepare_eval_config(config)
     return config
 
 
@@ -935,6 +1130,7 @@ def evaluate_single_task_checkpoint(
     )
     task_config = build_single_task_eval_config(
         base_config,
+        method_id=method_id,
         task_name=task_name,
         val_size_per_task=val_size_per_task,
         val_batch_size=val_batch_size,
@@ -992,6 +1188,7 @@ def evaluate_checkpoint_cl(
     repo_root: Path,
     benchmark_root: Path,
     exp_dir: Path,
+    eval_mode: str,
     selection: str,
     val_size_per_task: int,
     val_batch_size: int | None,
@@ -1011,62 +1208,194 @@ def evaluate_checkpoint_cl(
     )
     full_task_order = list(base_config.reasoning_gym.datasets.keys())
     available_steps = list_global_steps(exp_dir)
-    task_names = resolve_eval_task_names(
-        full_task_order,
-        tasks=tasks,
-        available_steps=available_steps,
-    )
-
     steps_per_task = int(base_config.crl.steps_per_task)
-    if steps is None:
-        target_steps = build_eval_target_steps(
-            task_names,
+    if eval_mode == 'full_matrix':
+        task_names = resolve_eval_task_names(
+            full_task_order,
+            tasks=tasks,
+            available_steps=available_steps,
+        )
+        if steps is None:
+            target_steps = build_eval_target_steps(
+                task_names,
+                full_task_order=full_task_order,
+                steps_per_task=steps_per_task,
+            )
+            checkpoint_steps = select_target_steps(
+                available_steps,
+                target_steps,
+                selection=selection,
+            )
+        else:
+            checkpoint_steps = [int(step) for step in steps]
+
+        if len(checkpoint_steps) != len(task_names):
+            raise ValueError(
+                'Need a square evaluation matrix: '
+                f'{len(task_names)} tasks but '
+                f'{len(checkpoint_steps)} checkpoint steps.'
+            )
+
+        perf_matrix: list[list[float | None]] = [
+            [None for _ in task_names] for _ in checkpoint_steps
+        ]
+        baseline_scores: list[float] | None = (
+            [] if baseline_enabled else None
+        )
+
+        for task_index, task_name in enumerate(task_names):
+            scores, baseline_score = evaluate_single_task_checkpoint(
+                method_id=method_id,
+                repo_root=repo_root,
+                benchmark_root=benchmark_root,
+                exp_dir=exp_dir,
+                task_name=task_name,
+                metric=metric,
+                checkpoint_steps=checkpoint_steps,
+                val_size_per_task=val_size_per_task,
+                val_batch_size=val_batch_size,
+                include_baseline=baseline_enabled,
+                rollout_gpu_memory_utilization=rollout_gpu_memory_utilization,
+            )
+            if baseline_scores is not None:
+                if baseline_score is None:
+                    raise ValueError(
+                        'baseline evaluation did not return a '
+                        f'score for {task_name}'
+                    )
+                baseline_scores.append(float(baseline_score))
+            for row_index, score in enumerate(scores):
+                perf_matrix[row_index][task_index] = float(score)
+        final_checkpoint_step = (
+            None if not checkpoint_steps else int(checkpoint_steps[-1])
+        )
+    elif eval_mode == 'closure':
+        default_diagonal_steps = build_eval_target_steps(
+            full_task_order,
             full_task_order=full_task_order,
             steps_per_task=steps_per_task,
         )
-        checkpoint_steps = select_target_steps(
-            available_steps,
-            target_steps,
-            selection=selection,
-        )
-    else:
-        checkpoint_steps = [int(step) for step in steps]
-
-    if len(checkpoint_steps) != len(task_names):
-        raise ValueError(
-            'Need a square evaluation matrix: '
-            f'{len(task_names)} tasks but '
-            f'{len(checkpoint_steps)} checkpoint steps.'
-        )
-
-    perf_matrix: list[list[float | None]] = [
-        [None for _ in task_names] for _ in checkpoint_steps
-    ]
-    baseline_scores: list[float] | None = [] if baseline_enabled else None
-
-    for task_index, task_name in enumerate(task_names):
-        scores, baseline_score = evaluate_single_task_checkpoint(
-            method_id=method_id,
-            repo_root=repo_root,
-            benchmark_root=benchmark_root,
+        train_log_diagonal_scores = extract_train_log_diagonal_scores(
             exp_dir=exp_dir,
-            task_name=task_name,
+            target_steps=default_diagonal_steps,
             metric=metric,
-            checkpoint_steps=checkpoint_steps,
-            val_size_per_task=val_size_per_task,
-            val_batch_size=val_batch_size,
-            include_baseline=baseline_enabled,
-            rollout_gpu_memory_utilization=rollout_gpu_memory_utilization,
         )
-        if baseline_scores is not None:
-            if baseline_score is None:
+        train_log_diagonal_steps = sorted(train_log_diagonal_scores)
+        if (
+            tasks is None
+            and available_steps
+            and max(available_steps) >= max(default_diagonal_steps)
+            and all(
+                step in train_log_diagonal_scores
+                for step in default_diagonal_steps
+            )
+        ):
+            task_names = list(full_task_order)
+            print(
+                '[checkpoint_eval] closure using train-log diagonal for '
+                f'{len(task_names)} tasks; final checkpoint only needs '
+                f'step {max(available_steps)}'
+            )
+        else:
+            combined_diagonal_steps = sorted({
+                *available_steps,
+                *train_log_diagonal_steps,
+            })
+            task_names = resolve_closure_task_names(
+                full_task_order,
+                tasks=tasks,
+                available_steps=combined_diagonal_steps,
+                steps_per_task=steps_per_task,
+            )
+        if not task_names:
+            raise ValueError('no tasks selected for closure evaluation')
+
+        if steps is None:
+            diagonal_target_steps = build_eval_target_steps(
+                task_names,
+                full_task_order=full_task_order,
+                steps_per_task=steps_per_task,
+            )
+        else:
+            diagonal_target_steps = [int(step) for step in steps]
+            if len(diagonal_target_steps) != len(task_names):
                 raise ValueError(
-                    'baseline evaluation did not return a '
-                    f'score for {task_name}'
+                    'closure eval expects one diagonal checkpoint per task: '
+                    f'{len(task_names)} tasks but '
+                    f'{len(diagonal_target_steps)} steps'
                 )
-            baseline_scores.append(float(baseline_score))
-        for row_index, score in enumerate(scores):
-            perf_matrix[row_index][task_index] = float(score)
+
+        if not diagonal_target_steps:
+            raise ValueError('no diagonal checkpoint steps selected')
+        if not available_steps:
+            raise ValueError(
+                'closure eval requires at least one staged checkpoint step'
+            )
+
+        final_checkpoint_step = int(
+            select_target_steps(
+                available_steps,
+                [max(diagonal_target_steps)],
+                selection=selection,
+            )[0]
+        )
+        perf_matrix = [[None for _ in task_names] for _ in task_names]
+        baseline_scores = [] if baseline_enabled else None
+        diagonal_steps: list[int] = []
+        diagonal_sources: list[str] = []
+
+        for task_index, task_name in enumerate(task_names):
+            target_diagonal_step = int(diagonal_target_steps[task_index])
+            logged_diagonal_score = train_log_diagonal_scores.get(
+                target_diagonal_step
+            )
+            task_checkpoint_steps: list[int] = []
+            if logged_diagonal_score is None:
+                diagonal_step = int(
+                    select_target_steps(
+                        available_steps,
+                        [target_diagonal_step],
+                        selection=selection,
+                    )[0]
+                )
+                diagonal_steps.append(diagonal_step)
+                diagonal_sources.append('checkpoint')
+                task_checkpoint_steps.append(diagonal_step)
+            else:
+                diagonal_step = target_diagonal_step
+                diagonal_steps.append(diagonal_step)
+                diagonal_sources.append('train_log')
+            if final_checkpoint_step not in task_checkpoint_steps:
+                task_checkpoint_steps.append(final_checkpoint_step)
+            scores, baseline_score = evaluate_single_task_checkpoint(
+                method_id=method_id,
+                repo_root=repo_root,
+                benchmark_root=benchmark_root,
+                exp_dir=exp_dir,
+                task_name=task_name,
+                metric=metric,
+                checkpoint_steps=task_checkpoint_steps,
+                val_size_per_task=val_size_per_task,
+                val_batch_size=val_batch_size,
+                include_baseline=baseline_enabled,
+                rollout_gpu_memory_utilization=rollout_gpu_memory_utilization,
+            )
+            if baseline_scores is not None:
+                if baseline_score is None:
+                    raise ValueError(
+                        'baseline evaluation did not return a '
+                        f'score for {task_name}'
+                    )
+                baseline_scores.append(float(baseline_score))
+            if logged_diagonal_score is None:
+                diagonal_score = float(scores[0])
+            else:
+                diagonal_score = float(logged_diagonal_score)
+            perf_matrix[task_index][task_index] = diagonal_score
+            perf_matrix[-1][task_index] = float(scores[-1])
+        checkpoint_steps = list(diagonal_steps)
+    else:
+        raise ValueError(f'unknown eval_mode: {eval_mode!r}')
 
     single_task_final = None
     single_task_selected_steps = None
@@ -1115,10 +1444,15 @@ def evaluate_checkpoint_cl(
     )
     payload = {
         'exp_dir': str(exp_dir.resolve()),
+        'eval_mode': eval_mode,
         'tasks': task_names,
         'steps_per_task': steps_per_task,
         'available_checkpoint_steps': available_steps,
         'selected_checkpoint_steps': checkpoint_steps,
+        'selected_diagonal_sources': (
+            None if eval_mode != 'closure' else diagonal_sources
+        ),
+        'final_checkpoint_step': final_checkpoint_step,
         'val_size_per_task': int(val_size_per_task),
         'val_batch_size': (
             None if val_batch_size is None else int(val_batch_size)

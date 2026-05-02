@@ -44,6 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--exp-dir', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument(
+        '--eval-mode',
+        choices=['closure', 'full_matrix'],
+        default='closure',
+    )
+    parser.add_argument(
         '--selection',
         choices=['nearest', 'next', 'prev', 'exact'],
         default='nearest',
@@ -55,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--with-baseline',
         dest='baseline',
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=None,
     )
     parser.add_argument(
         '--metric',
@@ -88,10 +93,15 @@ def main() -> int:
         repo_root=args.repo_root.resolve(),
         benchmark_root=REPO_ROOT,
         exp_dir=args.exp_dir.resolve(),
+        eval_mode=args.eval_mode,
         selection=args.selection,
         val_size_per_task=args.val_size_per_task,
         val_batch_size=args.val_batch_size,
-        baseline_enabled=bool(args.baseline),
+        baseline_enabled=(
+            args.eval_mode == 'full_matrix'
+            if args.baseline is None
+            else bool(args.baseline)
+        ),
         metric=args.metric,
         steps=args.steps,
         tasks=args.tasks,

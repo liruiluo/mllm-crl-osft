@@ -75,6 +75,10 @@ EXPORT_MAP = {
         'continual_reasoning_gym.evaluation.checkpoint_eval',
         'resolve_eval_task_names',
     ),
+    'resolve_closure_task_names': (
+        'continual_reasoning_gym.evaluation.checkpoint_eval',
+        'resolve_closure_task_names',
+    ),
     'extract_primary_metric': (
         'continual_reasoning_gym.evaluation.checkpoint_eval',
         'extract_primary_metric',
