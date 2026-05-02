@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,10 @@ audit_agent_suite_remote_handoff = load_attr(
     'continual_reasoning_gym.integration.agent_suite_remote_handoff',
     'audit_agent_suite_remote_handoff',
 )
+DEFAULT_AGENT_ENV_ADDR_CANDIDATES = load_attr(
+    'continual_reasoning_gym.integration.agent_suite_live',
+    'DEFAULT_AGENT_ENV_ADDR_CANDIDATES',
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -41,7 +46,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--remote-workspace-root',
         type=Path,
-        default=Path('/workspace/crl-benchmark-workspace'),
+        default=None,
+        help=(
+            'optional remote workspace root override; when omitted, the audit '
+            'uses the target-host-specific default root'
+        ),
     )
     parser.add_argument(
         '--candidate-env-addr',
@@ -53,6 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _read_conda_env_names() -> tuple[str, ...]:
+    if shutil.which('conda') is None:
+        return ()
     result = subprocess.run(
         ['conda', 'env', 'list'],
         capture_output=True,
@@ -80,8 +91,7 @@ def main() -> int:
         remote_workspace_root=args.remote_workspace_root,
         available_conda_envs=_read_conda_env_names(),
         candidate_env_addrs=(
-            'http://127.0.0.1:36005',
-            'http://127.0.0.1:5000',
+            *DEFAULT_AGENT_ENV_ADDR_CANDIDATES,
             *tuple(args.candidate_env_addr),
         ),
     )

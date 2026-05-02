@@ -14,6 +14,32 @@ HYDRA_OVERRIDE_PATTERN = re.compile(
 )
 VARIABLE_PATTERN = re.compile(r'\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)\}')
 
+TASK_ENV_ADDR_CANDIDATES = {
+    'webarena': (
+        'http://127.0.0.1:5000',
+        'http://127.0.0.1:8000',
+        'http://127.0.0.1:36004',
+    ),
+    'searchqa': (
+        'http://127.0.0.1:5000',
+        'http://127.0.0.1:36001',
+        'http://127.0.0.1:36005',
+    ),
+    'sciworld': (
+        'http://127.0.0.1:5000',
+        'http://127.0.0.1:36001',
+        'http://127.0.0.1:36003',
+    ),
+}
+
+DEFAULT_AGENT_ENV_ADDR_CANDIDATES = tuple(
+    dict.fromkeys(
+        addr
+        for addresses in TASK_ENV_ADDR_CANDIDATES.values()
+        for addr in addresses
+    )
+)
+
 
 @dataclass(frozen=True)
 class AgentSuiteStageLiveContract:
@@ -149,10 +175,7 @@ def audit_agent_suite_live_prereqs(
     *,
     agent_root: Path,
     available_conda_envs: Iterable[str] | None = None,
-    candidate_env_addrs: tuple[str, ...] = (
-        'http://127.0.0.1:36005',
-        'http://127.0.0.1:5000',
-    ),
+    candidate_env_addrs: tuple[str, ...] = DEFAULT_AGENT_ENV_ADDR_CANDIDATES,
     addr_probe: Callable[[str], bool] | None = None,
 ) -> dict[str, object]:
     contracts = build_agent_suite_live_contract(agent_root=agent_root)
@@ -176,6 +199,24 @@ def audit_agent_suite_live_prereqs(
         eval_conda_ready = contract.eval_conda_env in available_envs if contract.eval_conda_env else False
         train_env_reachable = probe(contract.train_env_addr) if contract.train_env_addr else False
         eval_env_reachable = probe(contract.eval_env_addr) if contract.eval_env_addr else False
+        documented_candidate_env_addrs = TASK_ENV_ADDR_CANDIDATES.get(
+            contract.task_name,
+            (),
+        )
+        documented_candidate_env_status = {
+            addr: probe(addr)
+            for addr in documented_candidate_env_addrs
+        }
+        train_env_contract_matches_documented = (
+            contract.train_env_addr in documented_candidate_env_addrs
+            if contract.train_env_addr
+            else False
+        )
+        eval_env_contract_matches_documented = (
+            contract.eval_env_addr in documented_candidate_env_addrs
+            if contract.eval_env_addr
+            else False
+        )
         stage_ready = all(
             (
                 train_script_exists,
@@ -189,6 +230,8 @@ def audit_agent_suite_live_prereqs(
                 eval_conda_ready,
                 train_env_reachable,
                 eval_env_reachable,
+                train_env_contract_matches_documented,
+                eval_env_contract_matches_documented,
             )
         )
         if not stage_ready:
@@ -210,6 +253,14 @@ def audit_agent_suite_live_prereqs(
                 blockers.append(f'{contract.stage_id}:train_env_unreachable')
             if not eval_env_reachable:
                 blockers.append(f'{contract.stage_id}:eval_env_unreachable')
+            if not train_env_contract_matches_documented:
+                blockers.append(
+                    f'{contract.stage_id}:train_env_contract_mismatch'
+                )
+            if not eval_env_contract_matches_documented:
+                blockers.append(
+                    f'{contract.stage_id}:eval_env_contract_mismatch'
+                )
         stage_reports.append(
             {
                 'stage_id': contract.stage_id,
@@ -220,6 +271,12 @@ def audit_agent_suite_live_prereqs(
                 'eval_conda_env': contract.eval_conda_env,
                 'train_env_addr': contract.train_env_addr,
                 'eval_env_addr': contract.eval_env_addr,
+                'documented_candidate_env_addrs': list(
+                    documented_candidate_env_addrs
+                ),
+                'documented_candidate_env_status': (
+                    documented_candidate_env_status
+                ),
                 'train_data_path': str(contract.train_data_path) if contract.train_data_path else None,
                 'eval_data_path': str(contract.eval_data_path) if contract.eval_data_path else None,
                 'train_model_path': str(contract.train_model_path) if contract.train_model_path else None,
@@ -234,6 +291,12 @@ def audit_agent_suite_live_prereqs(
                 'eval_conda_ready': eval_conda_ready,
                 'train_env_reachable': train_env_reachable,
                 'eval_env_reachable': eval_env_reachable,
+                'train_env_contract_matches_documented': (
+                    train_env_contract_matches_documented
+                ),
+                'eval_env_contract_matches_documented': (
+                    eval_env_contract_matches_documented
+                ),
                 'ready': stage_ready,
             }
         )

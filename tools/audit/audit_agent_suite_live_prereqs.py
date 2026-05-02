@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,10 @@ audit_agent_suite_live_prereqs = load_attr(
     'continual_reasoning_gym.integration.agent_suite_live',
     'audit_agent_suite_live_prereqs',
 )
+DEFAULT_AGENT_ENV_ADDR_CANDIDATES = load_attr(
+    'continual_reasoning_gym.integration.agent_suite_live',
+    'DEFAULT_AGENT_ENV_ADDR_CANDIDATES',
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _read_conda_env_names() -> tuple[str, ...]:
+    if shutil.which('conda') is None:
+        return ()
     result = subprocess.run(
         ['conda', 'env', 'list'],
         capture_output=True,
@@ -67,8 +74,7 @@ def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
     candidate_addrs = (
-        'http://127.0.0.1:36005',
-        'http://127.0.0.1:5000',
+        *DEFAULT_AGENT_ENV_ADDR_CANDIDATES,
         *tuple(args.candidate_env_addr),
     )
     result = audit_agent_suite_live_prereqs(

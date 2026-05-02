@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -34,6 +35,8 @@ class AgentSuiteRemoteHandoffTest(unittest.TestCase):
             self.assertEqual(len(payload['sync_items']), 2)
             self.assertEqual(payload['remote_run_blockers'], [])
             self.assertEqual(len(payload['suggested_sync_commands']), 2)
+            self.assertIn('--exclude', payload['suggested_sync_commands'][1])
+            self.assertIn('AgentGym/agentenv-searchqa/retrieve_data/', payload['suggested_sync_commands'][1])
             self.assertIn(
                 'tools/prepare/prepare_agent_suite_lane.py',
                 payload['remote_commands']['commands']['prepare_lane']['shell'],
@@ -65,6 +68,36 @@ class AgentSuiteRemoteHandoffTest(unittest.TestCase):
             self.assertEqual(payload['preferred_target_host'], None)
             self.assertEqual(payload['candidate_target_hosts'], ['8gpu', '8npu', '4npu'])
             self.assertEqual(payload['suggested_sync_commands'], [])
+
+    def test_remote_handoff_cli_handles_missing_conda_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workspace_root = Path(tmpdir) / 'crl-benchmark-workspace'
+            repo_root = workspace_root / 'code' / 'continual-reasoning-gym'
+            repo_root.mkdir(parents=True, exist_ok=True)
+            agent_root = workspace_root / 'code' / 'AgentGym-RL'
+            empty_path_dir = workspace_root / 'empty-bin'
+            empty_path_dir.mkdir(parents=True, exist_ok=True)
+            _install_fake_agent_root(agent_root, conda_env='base')
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools' / 'audit' / 'audit_agent_suite_remote_handoff.py'),
+                    '--repo-root', str(repo_root),
+                    '--agent-root', str(agent_root),
+                    '--target-host', '8gpu',
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+                env={
+                    **os.environ,
+                    'PATH': str(empty_path_dir),
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertIn('web_navigation:missing_train_conda_env', payload['remote_run_blockers'])
 
 
 def _install_fake_agent_root(agent_root: Path, *, conda_env: str) -> None:

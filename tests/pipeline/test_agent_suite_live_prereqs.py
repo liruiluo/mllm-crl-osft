@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -61,9 +62,79 @@ class AgentSuiteLivePrereqsTest(unittest.TestCase):
             self.assertEqual(payload['candidate_env_addrs']['http://127.0.0.1:5000'], True)
             self.assertTrue(payload['ready'])
 
+    def test_live_prereq_cli_handles_missing_conda_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            agent_root = root / 'AgentGym-RL'
+            empty_path_dir = root / 'empty-bin'
+            empty_path_dir.mkdir(parents=True, exist_ok=True)
+            _install_fake_live_agent_root(agent_root, conda_env='base')
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'tools/audit/audit_agent_suite_live_prereqs.py'),
+                    '--agent-root', str(agent_root),
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+                env={
+                    **os.environ,
+                    'PATH': str(empty_path_dir),
+                },
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertFalse(payload['ready'])
+            self.assertIn('web_navigation:missing_train_conda_env', payload['blockers'])
+
+    def test_live_prereq_reports_env_contract_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            agent_root = root / 'AgentGym-RL'
+            _install_fake_live_agent_root(
+                agent_root,
+                conda_env='base',
+                env_server_url='http://127.0.0.1:36005',
+            )
+            report = audit_agent_suite_live_prereqs(
+                agent_root=agent_root,
+                available_conda_envs=('base',),
+                addr_probe=lambda addr: addr == 'http://127.0.0.1:36005',
+            )
+            self.assertFalse(report['ready'])
+            self.assertIn(
+                'web_navigation:train_env_contract_mismatch',
+                report['blockers'],
+            )
+            self.assertIn(
+                'scientific_tasks:eval_env_contract_mismatch',
+                report['blockers'],
+            )
+            stage_map = {
+                stage['stage_id']: stage
+                for stage in report['stages']
+            }
+            self.assertFalse(
+                stage_map['web_navigation'][
+                    'train_env_contract_matches_documented'
+                ]
+            )
+            self.assertTrue(
+                stage_map['deep_search'][
+                    'train_env_contract_matches_documented'
+                ]
+            )
 
 
-def _install_fake_live_agent_root(agent_root: Path, *, conda_env: str) -> None:
+
+def _install_fake_live_agent_root(
+    agent_root: Path,
+    *,
+    conda_env: str,
+    env_server_url: str = 'http://127.0.0.1:5000',
+) -> None:
     task_names = ('webarena', 'searchqa', 'sciworld')
     for task_name in task_names:
         train_script = (
@@ -77,7 +148,7 @@ def _install_fake_live_agent_root(agent_root: Path, *, conda_env: str) -> None:
                 'task_name="%s"' % task_name,
                 'cd AgentGym-RL',
                 'conda activate %s' % conda_env,
-                'env_server_url="http://127.0.0.1:5000"',
+                f'env_server_url="{env_server_url}"',
                 'pure_agent_model_name="Qwen2.5-7B-Instruct"',
                 'agent_model_path="models/${pure_agent_model_name}"',
                 'HYDRA_FULL_ERROR=1 python3 -m verl.agent_trainer.main_ppo \\',
@@ -92,7 +163,7 @@ def _install_fake_live_agent_root(agent_root: Path, *, conda_env: str) -> None:
                 'task_name="%s"' % task_name,
                 'cd AgentGym-RL',
                 'conda activate %s' % conda_env,
-                'env_server_url="http://127.0.0.1:5000"',
+                f'env_server_url="{env_server_url}"',
                 'ckpt_path="global_step_150/actor"',
                 'model_path=${ckpt_path}/huggingface',
                 'cd AgentGym-RL/scripts',

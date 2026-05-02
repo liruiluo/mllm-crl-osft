@@ -6,14 +6,17 @@ import subprocess
 from typing import Callable, Iterable, Sequence
 
 from continual_reasoning_gym.integration.agent_suite_live import (
+    DEFAULT_AGENT_ENV_ADDR_CANDIDATES,
     audit_agent_suite_live_prereqs,
 )
 from continual_reasoning_gym.integration.vlm_suite_remote_handoff import (
     DEFAULT_REMOTE_WORKSPACE_ROOT,
     RemoteSyncItem,
-    _build_rsync_commands,
     _describe_git_root,
+    _format_rsync_destination,
+    _format_rsync_source,
     _quote_command,
+    default_remote_workspace_root_for_target,
 )
 
 
@@ -32,18 +35,16 @@ def audit_agent_suite_remote_handoff(
     repo_root: Path | None = None,
     agent_root: Path | None = None,
     target_host: str | None = None,
-    remote_workspace_root: Path = DEFAULT_REMOTE_WORKSPACE_ROOT,
+    remote_workspace_root: Path | None = None,
     available_conda_envs: Iterable[str] | None = None,
-    candidate_env_addrs: tuple[str, ...] = (
-        'http://127.0.0.1:36005',
-        'http://127.0.0.1:5000',
-    ),
+    candidate_env_addrs: tuple[str, ...] = DEFAULT_AGENT_ENV_ADDR_CANDIDATES,
     addr_probe: Callable[[str], bool] | None = None,
     candidate_target_hosts: tuple[str, ...] = DEFAULT_AGENT_CANDIDATE_TARGET_HOSTS,
 ) -> dict[str, object]:
     resolved_paths = _resolve_agent_handoff_paths(
         repo_root=repo_root,
         agent_root=agent_root,
+        target_host=target_host,
         remote_workspace_root=remote_workspace_root,
     )
     sync_items = _build_agent_sync_items(
@@ -95,7 +96,7 @@ def audit_agent_suite_remote_handoff(
         'remote_lane_root': str(remote_lane_root),
         'remote_manifest_path': str(remote_manifest_path),
         'suggested_sync_commands': (
-            _build_rsync_commands(sync_items, target_host=target_host)
+            _build_agent_rsync_commands(sync_items, target_host=target_host)
             if target_host
             else []
         ),
@@ -107,7 +108,8 @@ def _resolve_agent_handoff_paths(
     *,
     repo_root: Path | None,
     agent_root: Path | None,
-    remote_workspace_root: Path,
+    target_host: str | None,
+    remote_workspace_root: Path | None,
 ) -> dict[str, Path]:
     resolved_repo_root = (
         Path(__file__).resolve().parents[2]
@@ -125,7 +127,11 @@ def _resolve_agent_handoff_paths(
             if agent_root is None
             else agent_root.resolve()
         ),
-        'remote_workspace_root': remote_workspace_root,
+        'remote_workspace_root': (
+            remote_workspace_root
+            if remote_workspace_root is not None
+            else default_remote_workspace_root_for_target(target_host)
+        ),
     }
 
 
@@ -151,6 +157,36 @@ def _build_agent_sync_items(
             remote_path=remote_workspace_root / 'code' / 'AgentGym-RL',
         ),
     )
+
+
+def _build_agent_rsync_commands(
+    sync_items: Sequence[RemoteSyncItem],
+    *,
+    target_host: str,
+) -> list[str]:
+    commands: list[str] = []
+    for item in sync_items:
+        if not item.local_path.exists():
+            continue
+        argv = [
+            'rsync',
+            '-a',
+            '--delete',
+        ]
+        if item.label == 'agent_repo':
+            argv.extend([
+                '--exclude', 'AgentGym-RL/AgentItemId/',
+                '--exclude', 'AgentGym-RL/AgentEval/',
+                '--exclude', 'AgentGym-RL/models/',
+                '--exclude', 'AgentGym-RL/scripts/global_step_150/',
+                '--exclude', 'AgentGym/agentenv-searchqa/retrieve_data/',
+            ])
+        argv.extend([
+            _format_rsync_source(item.local_path),
+            f'{target_host}:{_format_rsync_destination(item.remote_path)}',
+        ])
+        commands.append(_quote_command(argv))
+    return commands
 
 
 def _build_agent_remote_commands(
