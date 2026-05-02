@@ -5,10 +5,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from continual_reasoning_gym.base_ability import (
-    resolve_lm_eval_metric_keys,
-    resolve_lm_eval_task_name,
-)
+try:
+    from continual_reasoning_gym.base_ability import (
+        resolve_lm_eval_metric_keys,
+        resolve_lm_eval_task_name,
+    )
+except ImportError:  # compatibility for older flat-repo runtimes
+    from continual_reasoning_gym.base_ability_suites import (
+        resolve_lm_eval_metric_keys,
+        resolve_lm_eval_task_name,
+    )
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -58,6 +64,16 @@ def requires_confirm_run_unsafe_code(tasks: list[str]) -> bool:
     return any(task in UNSAFE_CODE_TASKS for task in tasks)
 
 
+def normalize_lm_eval_device(device: str) -> str:
+    resolved_device = str(device).strip()
+    lowered_device = resolved_device.lower()
+    if lowered_device == 'npu':
+        return 'npu:0'
+    if lowered_device == 'xpu':
+        return 'xpu:0'
+    return resolved_device
+
+
 def find_lm_eval_results_payload(results_dir: Path) -> dict[str, object]:
     if not results_dir.is_dir():
         raise FileNotFoundError(
@@ -84,12 +100,40 @@ def find_lm_eval_results_payload(results_dir: Path) -> dict[str, object]:
             f'no lm-eval summary JSON with a results payload found under: '
             f'{results_dir}'
         )
-    if len(candidates) > 1:
-        raise ValueError(
-            'multiple lm-eval summary JSON files found; '
-            f'cannot resolve a single source of truth: {candidates}'
+    if len(candidates) == 1:
+        return json.loads(candidates[0].read_text(encoding='utf-8'))
+
+    merged_results: dict[str, object] = {}
+    merged_payload: dict[str, object] | None = None
+    merged_sources: list[str] = []
+    for candidate in candidates:
+        payload = json.loads(candidate.read_text(encoding='utf-8'))
+        results = payload.get('results')
+        if not isinstance(results, dict):
+            raise ValueError(
+                'lm-eval summary JSON missing dict `results`: '
+                f'{candidate}'
+            )
+        overlap = set(merged_results).intersection(results)
+        if overlap:
+            raise ValueError(
+                'multiple lm-eval summary JSON files contain overlapping '
+                f'task payloads {sorted(overlap)} under: {results_dir}'
+            )
+        if merged_payload is None:
+            merged_payload = payload
+            merged_payload['results'] = {}
+        merged_results.update(results)
+        merged_sources.append(str(candidate))
+
+    if merged_payload is None:
+        raise FileNotFoundError(
+            f'no lm-eval summary JSON with a results payload found under: '
+            f'{results_dir}'
         )
-    return json.loads(candidates[0].read_text(encoding='utf-8'))
+    merged_payload['results'] = merged_results
+    merged_payload['_merged_from'] = merged_sources
+    return merged_payload
 
 
 def extract_lm_eval_suite_scores(
@@ -155,6 +199,7 @@ def build_lm_eval_harness_command(
     device: str = 'cuda',
     batch_size: str = 'auto',
 ) -> list[str]:
+    resolved_device = normalize_lm_eval_device(device)
     command = [
         'lm_eval',
         '--model',
@@ -164,7 +209,7 @@ def build_lm_eval_harness_command(
         '--tasks',
         ','.join(tasks),
         '--device',
-        device,
+        resolved_device,
         '--batch_size',
         batch_size,
         '--output_path',
@@ -317,6 +362,9 @@ def build_lm_eval_harness_plan(
 ) -> dict[str, object]:
     tasks = resolve_lm_eval_tasks(spec.suite_ids)
     output_root = spec.run_root / 'eval' / 'external_runs' / 'lm_eval_harness'
+    resolved_environment = dict(environment or {})
+    if requires_confirm_run_unsafe_code(tasks):
+        resolved_environment.setdefault('HF_ALLOW_CODE_EVAL', '1')
     checkpoint_plans = [
         build_lm_eval_harness_checkpoint_plan(
             checkpoint=checkpoint,
@@ -335,7 +383,7 @@ def build_lm_eval_harness_plan(
         'lm_eval_tasks': tasks,
         'device': device,
         'batch_size': batch_size,
-        'environment': dict(environment or {}),
+        'environment': resolved_environment,
         'checkpoint_plans': [
             checkpoint_plan.as_dict() for checkpoint_plan in checkpoint_plans
         ],

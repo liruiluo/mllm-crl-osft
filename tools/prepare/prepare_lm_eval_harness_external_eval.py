@@ -71,6 +71,20 @@ def parse_env_items(env_items: list[str] | None) -> dict[str, str]:
     return environment
 
 
+def resolve_lm_eval_batch_size(
+    *,
+    device: str,
+    batch_size: str,
+) -> str:
+    resolved_device = str(device).strip().lower()
+    resolved_batch_size = str(batch_size).strip()
+    if resolved_batch_size != 'auto':
+        return resolved_batch_size
+    if resolved_device == 'npu' or resolved_device.startswith('npu:'):
+        return '1'
+    return resolved_batch_size
+
+
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
@@ -111,7 +125,10 @@ def main() -> int:
     plan = build_lm_eval_harness_plan(
         spec,
         device=args.device,
-        batch_size=args.batch_size,
+        batch_size=resolve_lm_eval_batch_size(
+            device=args.device,
+            batch_size=args.batch_size,
+        ),
         environment=parse_env_items(args.env_items),
     )
     output_path = (

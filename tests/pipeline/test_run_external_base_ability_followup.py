@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from tools.run.run_external_base_ability_followup import (
+    acquire_followup_lock,
     build_checkpoint_eval_command,
+    build_refresh_plan_command,
     determine_missing_lm_eval_labels,
+    lock_path_for,
+    release_followup_lock,
     run_followup,
 )
 
@@ -195,6 +200,31 @@ class RunExternalBaseAbilityFollowupTest(unittest.TestCase):
                 ['global_step_50'],
             )
 
+    def test_build_refresh_plan_command_accepts_device_and_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            run_root = self.build_run_root(tmp_dir)
+            prereqs = type(
+                'Prereqs',
+                (),
+                {
+                    'run_spec_path': (
+                        run_root / 'eval' / 'external_base_ability_run_spec.json'
+                    )
+                },
+            )()
+            command = build_refresh_plan_command(
+                prereqs,
+                lm_eval_device='npu',
+                lm_eval_env_items=(
+                    'HF_HOME=/root/.cache/huggingface',
+                    'HF_HUB_OFFLINE=1',
+                ),
+            )
+            self.assertIn('--device', command)
+            self.assertIn('npu', command)
+            self.assertEqual(command.count('--env'), 2)
+            self.assertIn('HF_HUB_OFFLINE=1', command)
+
     def test_run_followup_waits_for_group_completion(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             run_root = self.build_run_root(tmp_dir)
@@ -205,6 +235,8 @@ class RunExternalBaseAbilityFollowupTest(unittest.TestCase):
                 run_root=run_root,
                 wait_run_roots=(waiting_root,),
                 site_dir=None,
+                lm_eval_device=None,
+                lm_eval_env_items=(),
                 dry_run=False,
                 output_path=output_path,
             )
@@ -219,6 +251,8 @@ class RunExternalBaseAbilityFollowupTest(unittest.TestCase):
                 run_root=run_root,
                 wait_run_roots=(run_root,),
                 site_dir=None,
+                lm_eval_device='npu',
+                lm_eval_env_items=('HF_HUB_OFFLINE=1',),
                 dry_run=True,
                 output_path=output_path,
             )
@@ -235,6 +269,12 @@ class RunExternalBaseAbilityFollowupTest(unittest.TestCase):
                     'finalize_eval_outputs',
                 ],
             )
+            refresh_step = next(
+                step for step in status['steps'] if step['name'] == 'refresh_plan'
+            )
+            self.assertIn('--device', refresh_step['command'])
+            self.assertIn('npu', refresh_step['command'])
+            self.assertIn('HF_HUB_OFFLINE=1', refresh_step['command'])
             self.assertTrue(output_path.is_file())
 
     def test_run_followup_short_circuits_when_already_done(self) -> None:
@@ -253,10 +293,42 @@ class RunExternalBaseAbilityFollowupTest(unittest.TestCase):
                 run_root=run_root,
                 wait_run_roots=(run_root,),
                 site_dir=None,
+                lm_eval_device=None,
+                lm_eval_env_items=(),
                 dry_run=False,
                 output_path=output_path,
             )
             self.assertEqual(status['status'], 'already_done')
+
+    def test_run_followup_returns_already_running_when_lock_held(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            run_root = self.build_run_root(tmp_dir)
+            lock_metadata, existing_lock, lock_path = acquire_followup_lock(
+                run_root=run_root,
+            )
+            self.assertIsNotNone(lock_metadata)
+            self.assertIsNone(existing_lock)
+            try:
+                status = run_followup(
+                    run_root=run_root,
+                    wait_run_roots=(run_root,),
+                    site_dir=None,
+                    lm_eval_device=None,
+                    lm_eval_env_items=(),
+                    dry_run=False,
+                    output_path=run_root / 'eval' / 'followup-status.json',
+                )
+                self.assertEqual(status['status'], 'already_running')
+                self.assertEqual(status['lock_path'], str(lock_path_for(run_root)))
+                self.assertEqual(
+                    status['existing_lock']['pid'],
+                    os.getpid(),
+                )
+            finally:
+                release_followup_lock(
+                    lock_path=lock_path,
+                    metadata=lock_metadata,
+                )
 
 
 if __name__ == '__main__':

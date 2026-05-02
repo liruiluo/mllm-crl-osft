@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -102,6 +103,79 @@ def parse_plan_environment(plan: dict[str, object]) -> dict[str, str]:
     return environment
 
 
+def extract_flag_value(command: list[str], flag: str) -> str | None:
+    for index, item in enumerate(command[:-1]):
+        if item == flag:
+            return str(command[index + 1])
+    return None
+
+
+def replace_flag_value(
+    command: list[str],
+    flag: str,
+    value: str,
+) -> list[str]:
+    updated = list(command)
+    for index, item in enumerate(updated[:-1]):
+        if item == flag:
+            updated[index + 1] = value
+            return updated
+    raise ValueError(f'missing flag in lm-eval command: {flag}')
+
+
+def split_lm_eval_command_by_task(
+    command: list[str],
+) -> list[tuple[str, list[str], Path]]:
+    tasks_value = extract_flag_value(command, '--tasks')
+    output_path = extract_flag_value(command, '--output_path')
+    if tasks_value is None or output_path is None:
+        return [('all', command, Path(output_path or '.'))]
+    task_names = [task.strip() for task in tasks_value.split(',') if task.strip()]
+    if len(task_names) <= 1:
+        return [(task_names[0] if task_names else 'all', command, Path(output_path))]
+    base_output_path = Path(output_path)
+    split_commands: list[tuple[str, list[str], Path]] = []
+    for task_name in task_names:
+        task_output_path = base_output_path / task_name
+        task_command = replace_flag_value(command, '--tasks', task_name)
+        task_command = replace_flag_value(
+            task_command,
+            '--output_path',
+            str(task_output_path),
+        )
+        split_commands.append((task_name, task_command, task_output_path))
+    return sort_split_commands_by_expected_cost(split_commands)
+
+
+def task_expected_cost_key(task_name: str) -> tuple[int, int, str]:
+    normalized = task_name.strip().lower()
+    explicit_order = {
+        'hellaswag': (0, 0),
+        'winogrande': (0, 1),
+        'truthfulqa_mc2': (0, 2),
+        'mmlu': (0, 3),
+        'ifeval': (1, 0),
+        'humaneval': (1, 1),
+    }
+    if normalized in explicit_order:
+        phase, order = explicit_order[normalized]
+        return (phase, order, normalized)
+    generation_like = {
+        'ifeval',
+        'humaneval',
+    }
+    return (1 if normalized in generation_like else 0, 99, normalized)
+
+
+def sort_split_commands_by_expected_cost(
+    split_commands: list[tuple[str, list[str], Path]],
+) -> list[tuple[str, list[str], Path]]:
+    return sorted(
+        split_commands,
+        key=lambda item: task_expected_cost_key(item[0]),
+    )
+
+
 def write_status(output_path: Path, status: dict[str, object]) -> None:
     output_path.write_text(
         json.dumps(status, ensure_ascii=False, indent=2) + '\n',
@@ -160,6 +234,16 @@ def run_plan(
                     'checkpoint_label': checkpoint_label,
                     'status': 'dry_run',
                     'command': resolved_command,
+                    'task_commands': [
+                        {
+                            'task': task_name,
+                            'command': task_command,
+                            'output_path': str(task_output_path),
+                        }
+                        for task_name, task_command, task_output_path in split_lm_eval_command_by_task(
+                            resolved_command
+                        )
+                    ],
                 }
             )
             write_status(output_path, status)
@@ -170,31 +254,103 @@ def run_plan(
                 'checkpoint_label': checkpoint_label,
                 'status': 'running',
                 'command': resolved_command,
+                'task_statuses': [],
             }
         )
         write_status(output_path, status)
-
-        completed = subprocess.run(
-            resolved_command,
-            env=env,
-            check=False,
-            text=True,
-            capture_output=True,
-        )
-        statuses[-1] = (
-            {
-                'checkpoint_label': checkpoint_label,
+        task_statuses: list[dict[str, object]] = []
+        completed: subprocess.CompletedProcess[str] | None = None
+        failed_task: dict[str, object] | None = None
+        split_commands = split_lm_eval_command_by_task(resolved_command)
+        for task_name, task_command, task_output_path in split_commands:
+            if (task_output_path / 'results.json').is_file():
+                task_statuses.append(
+                    {
+                        'task': task_name,
+                        'status': 'already_exists',
+                        'command': task_command,
+                        'output_path': str(task_output_path),
+                    }
+                )
+                statuses[-1]['task_statuses'] = task_statuses
+                write_status(output_path, status)
+                continue
+            task_output_path.parent.mkdir(parents=True, exist_ok=True)
+            active_task_state = {
+                'task': task_name,
+                'status': 'running',
+                'command': task_command,
+                'output_path': str(task_output_path),
+                'started_at': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+            }
+            task_statuses.append(active_task_state)
+            statuses[-1]['task_statuses'] = task_statuses
+            statuses[-1]['active_task'] = task_name
+            write_status(output_path, status)
+            started_at = time.monotonic()
+            completed = subprocess.run(
+                task_command,
+                env=env,
+                check=False,
+                text=True,
+                capture_output=True,
+            )
+            task_state = {
+                'task': task_name,
                 'status': (
                     'succeeded' if completed.returncode == 0 else 'failed'
                 ),
                 'returncode': completed.returncode,
-                'command': resolved_command,
+                'command': task_command,
+                'output_path': str(task_output_path),
+                'started_at': active_task_state['started_at'],
+                'finished_at': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+                'elapsed_seconds': round(time.monotonic() - started_at, 3),
                 'stdout': completed.stdout,
                 'stderr': completed.stderr,
             }
+            task_statuses[-1] = task_state
+            statuses[-1]['task_statuses'] = task_statuses
+            statuses[-1].pop('active_task', None)
+            write_status(output_path, status)
+            if completed.returncode != 0:
+                failed_task = task_state
+                break
+
+        final_returncode = (
+            failed_task['returncode']
+            if failed_task is not None
+            else 0
         )
+        final_stdout = (
+            failed_task['stdout']
+            if failed_task is not None
+            else (
+                completed.stdout
+                if completed is not None
+                else ''
+            )
+        )
+        final_stderr = (
+            failed_task['stderr']
+            if failed_task is not None
+            else (
+                completed.stderr
+                if completed is not None
+                else ''
+            )
+        )
+        statuses[-1] = {
+            'checkpoint_label': checkpoint_label,
+            'status': 'failed' if failed_task is not None else 'succeeded',
+            'returncode': final_returncode,
+            'command': resolved_command,
+            'task_statuses': task_statuses,
+            'stdout': final_stdout,
+            'stderr': final_stderr,
+        }
         write_status(output_path, status)
-        if completed.returncode != 0:
+        if failed_task is not None:
             break
 
     return status

@@ -10,6 +10,7 @@ from continual_reasoning_gym.external_backends.lm_eval_harness import (
     build_lm_eval_harness_command,
     build_lm_eval_harness_plan,
     load_lm_eval_suite_scores,
+    normalize_lm_eval_device,
     resolve_lm_eval_tasks,
 )
 from continual_reasoning_gym.base_ability import (
@@ -55,6 +56,21 @@ class LMEvalHarnessAdapterTest(unittest.TestCase):
             output_path=Path('/tmp/out'),
         )
         self.assertIn('--confirm_run_unsafe_code', command)
+
+    def test_build_lm_eval_harness_command_normalizes_npu_device(self) -> None:
+        command = build_lm_eval_harness_command(
+            model_ref='Qwen/Qwen3-4B',
+            tasks=['hellaswag'],
+            output_path=Path('/tmp/out'),
+            device='npu',
+            batch_size='1',
+        )
+        self.assertEqual(command[command.index('--device') + 1], 'npu:0')
+
+    def test_normalize_lm_eval_device_preserves_indexed_devices(self) -> None:
+        self.assertEqual(normalize_lm_eval_device('npu'), 'npu:0')
+        self.assertEqual(normalize_lm_eval_device('NPU:3'), 'NPU:3')
+        self.assertEqual(normalize_lm_eval_device('cuda:2'), 'cuda:2')
 
     def test_build_lm_eval_harness_plan_marks_export_required_checkpoints(
         self,
@@ -190,6 +206,62 @@ class LMEvalHarnessAdapterTest(unittest.TestCase):
             self.assertTrue(checkpoint_plan['runnable'])
             self.assertEqual(checkpoint_plan['model_ref'], str(export_dir))
 
+    def test_build_lm_eval_harness_plan_sets_code_eval_env_for_humaneval(
+        self,
+    ) -> None:
+        spec = ExternalBaseAbilityRunSpec(
+            method_id='vanilla',
+            experiment_name='unit',
+            probe_set='rls_razor',
+            source_family='external_generic',
+            suite_ids=['hellaswag', 'humaneval'],
+            repo_root=REPO_ROOT,
+            run_root=REPO_ROOT / 'tmp_runs' / 'vanilla' / 'unit',
+            exp_dir=(
+                REPO_ROOT
+                / 'tmp_runs'
+                / 'vanilla'
+                / 'unit'
+                / 'eval'
+                / 'upstream_exp'
+            ),
+            model_path='Qwen/Qwen3-4B',
+            checkpoints=[
+                ExternalCheckpointSpec(
+                    label='baseline',
+                    checkpoint_dir=None,
+                    global_step=None,
+                    checkpoint_format='base_model_reference',
+                    export_required=False,
+                    model_path_hint='Qwen/Qwen3-4B',
+                    export_output_dir=None,
+                ),
+            ],
+            template_input_path=(
+                REPO_ROOT
+                / 'tmp_runs'
+                / 'vanilla'
+                / 'unit'
+                / 'eval'
+                / 'external_base_ability.template.json'
+            ),
+            merged_input_path=(
+                REPO_ROOT
+                / 'tmp_runs'
+                / 'vanilla'
+                / 'unit'
+                / 'eval'
+                / 'external_base_ability.json'
+            ),
+        )
+        plan = build_lm_eval_harness_plan(spec)
+        self.assertEqual(
+            plan['environment'],
+            {'HF_ALLOW_CODE_EVAL': '1'},
+        )
+        baseline_command = plan['checkpoint_plans'][0]['command']
+        self.assertIn('--confirm_run_unsafe_code', baseline_command)
+
     def test_prepare_lm_eval_harness_external_eval_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_root = Path(tmp_dir)
@@ -267,6 +339,57 @@ class LMEvalHarnessAdapterTest(unittest.TestCase):
                 payload['checkpoint_plans'][0]['tasks'],
                 ['hellaswag', 'truthfulqa_mc2'],
             )
+
+    def test_prepare_lm_eval_harness_external_eval_cli_normalizes_npu(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            run_spec_path = tmp_root / 'external_base_ability_run_spec.json'
+            run_spec_path.write_text(
+                json.dumps(
+                    {
+                        'method_id': 'osft',
+                        'experiment_name': 'unit',
+                        'probe_set': 'canonical500',
+                        'source_family': 'external_generic',
+                        'suite_ids': ['hellaswag'],
+                        'repo_root': str(REPO_ROOT),
+                        'run_root': str(tmp_root / 'runs' / 'osft' / 'unit'),
+                        'exp_dir': str(tmp_root / 'runs' / 'osft' / 'unit' / 'eval'),
+                        'model_path': 'Qwen/Qwen3-4B',
+                        'template_input_path': str(tmp_root / 'template.json'),
+                        'merged_input_path': str(tmp_root / 'merged.json'),
+                        'checkpoints': [
+                            {
+                                'label': 'baseline',
+                                'checkpoint_dir': None,
+                                'global_step': None,
+                                'checkpoint_format': 'base_model_reference',
+                                'export_required': False,
+                                'model_path_hint': 'Qwen/Qwen3-4B',
+                                'export_output_dir': None,
+                            }
+                        ],
+                    }
+                ),
+                encoding='utf-8',
+            )
+            completed = subprocess.run(
+                [
+                    'python3',
+                    str(SCRIPT_PATH),
+                    '--run-spec',
+                    str(run_spec_path),
+                    '--device',
+                    'npu',
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            payload = json.loads(completed.stdout)
+            command = payload['checkpoint_plans'][0]['command']
+            self.assertEqual(command[command.index('--device') + 1], 'npu:0')
+            self.assertEqual(command[command.index('--batch_size') + 1], '1')
 
     def test_load_lm_eval_suite_scores_uses_canonical_metric_keys(
         self,

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import socket
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
@@ -88,6 +90,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument('--site-dir', type=Path, default=None)
+    parser.add_argument(
+        '--lm-eval-device',
+        type=str,
+        default=None,
+        help='Override device passed to lm-eval plan refresh.',
+    )
+    parser.add_argument(
+        '--lm-eval-env',
+        dest='lm_eval_env_items',
+        action='append',
+        default=None,
+        help='Extra env item for lm-eval plan refresh in KEY=VALUE form.',
+    )
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--output', type=Path, default=None)
     return parser.parse_args(argv)
@@ -103,6 +118,78 @@ def write_json(path: Path, payload: dict[str, object]) -> None:
         json.dumps(payload, ensure_ascii=False, indent=2) + '\n',
         encoding='utf-8',
     )
+
+
+def lock_path_for(run_root: Path) -> Path:
+    return run_root / 'eval' / 'external_base_ability_followup.lock.json'
+
+
+def pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def acquire_followup_lock(
+    *,
+    run_root: Path,
+) -> tuple[dict[str, object] | None, dict[str, object] | None, Path]:
+    lock_path = lock_path_for(run_root)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    metadata = {
+        'pid': os.getpid(),
+        'hostname': socket.gethostname(),
+        'started_at': utc_now(),
+        'run_root': str(run_root),
+    }
+    while True:
+        try:
+            fd = os.open(
+                lock_path,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                0o644,
+            )
+        except FileExistsError:
+            try:
+                existing = load_json(lock_path)
+            except (FileNotFoundError, json.JSONDecodeError):
+                existing = {}
+            existing_pid = existing.get('pid')
+            if isinstance(existing_pid, int) and pid_is_alive(existing_pid):
+                return None, existing, lock_path
+            try:
+                lock_path.unlink()
+            except FileNotFoundError:
+                pass
+            continue
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n')
+        return metadata, None, lock_path
+
+
+def release_followup_lock(
+    *,
+    lock_path: Path,
+    metadata: dict[str, object] | None,
+) -> None:
+    if metadata is None or not lock_path.exists():
+        return
+    try:
+        current = load_json(lock_path)
+    except (FileNotFoundError, json.JSONDecodeError):
+        current = {}
+    if current.get('pid') != metadata.get('pid'):
+        return
+    try:
+        lock_path.unlink()
+    except FileNotFoundError:
+        pass
 
 
 def resolve_run_root(path: Path) -> Path:
@@ -178,6 +265,30 @@ def build_checkpoint_eval_command(
                 rollout_utilization,
             ]
         )
+    return command
+
+
+def build_refresh_plan_command(
+    prereqs: FollowupPrereqs,
+    *,
+    lm_eval_device: str | None,
+    lm_eval_env_items: tuple[str, ...],
+) -> list[str]:
+    command = [
+        sys.executable,
+        str(
+            REPO_ROOT
+            / 'tools'
+            / 'prepare'
+            / 'prepare_lm_eval_harness_external_eval.py'
+        ),
+        '--run-spec',
+        str(prereqs.run_spec_path),
+    ]
+    if lm_eval_device is not None:
+        command.extend(['--device', lm_eval_device])
+    for item in lm_eval_env_items:
+        command.extend(['--env', item])
     return command
 
 
@@ -474,177 +585,190 @@ def run_followup(
     run_root: Path,
     wait_run_roots: tuple[Path, ...],
     site_dir: Path | None,
+    lm_eval_device: str | None,
+    lm_eval_env_items: tuple[str, ...],
     dry_run: bool,
     output_path: Path,
 ) -> dict[str, object]:
     run_root = resolve_run_root(run_root)
     wait_run_roots = tuple(resolve_run_root(path) for path in wait_run_roots)
-    status = build_followup_status(
+    lock_metadata, existing_lock, lock_path = acquire_followup_lock(
         run_root=run_root,
-        output_path=output_path,
-        wait_run_roots=wait_run_roots,
-        site_dir=site_dir,
-        dry_run=dry_run,
     )
-    write_json(output_path, status)
-    prereqs = resolve_followup_prereqs(
-        run_root=run_root,
-        wait_run_roots=wait_run_roots,
-        output_path=output_path,
-        status=status,
-    )
-    if prereqs is None:
-        return status
+    if existing_lock is not None:
+        return {
+            'run_root': str(run_root),
+            'status': 'already_running',
+            'lock_path': str(lock_path),
+            'existing_lock': existing_lock,
+        }
 
-    cwd = REPO_ROOT
-    proceed = True
-    exports_command = [
-        sys.executable,
-        str(
-            REPO_ROOT
-            / 'tools'
-            / 'run'
-            / 'run_external_checkpoint_exports.py'
-        ),
-        '--plan',
-        str(prereqs.plan_path),
-    ]
-    proceed = run_or_stop(
-        status=status,
-        output_path=output_path,
-        name='exports',
-        command=exports_command,
-        cwd=cwd,
-        dry_run=dry_run,
-    )
+    try:
+        status = build_followup_status(
+            run_root=run_root,
+            output_path=output_path,
+            wait_run_roots=wait_run_roots,
+            site_dir=site_dir,
+            dry_run=dry_run,
+        )
+        write_json(output_path, status)
+        prereqs = resolve_followup_prereqs(
+            run_root=run_root,
+            wait_run_roots=wait_run_roots,
+            output_path=output_path,
+            status=status,
+        )
+        if prereqs is None:
+            return status
 
-    if proceed:
-        refresh_plan_command = [
+        cwd = REPO_ROOT
+        proceed = True
+        exports_command = [
             sys.executable,
             str(
                 REPO_ROOT
                 / 'tools'
-                / 'prepare'
-                / 'prepare_lm_eval_harness_external_eval.py'
+                / 'run'
+                / 'run_external_checkpoint_exports.py'
             ),
-            '--run-spec',
-            str(prereqs.run_spec_path),
+            '--plan',
+            str(prereqs.plan_path),
         ]
         proceed = run_or_stop(
             status=status,
             output_path=output_path,
-            name='refresh_plan',
-            command=refresh_plan_command,
+            name='exports',
+            command=exports_command,
             cwd=cwd,
             dry_run=dry_run,
         )
 
-    if proceed:
-        current_plan = load_json(prereqs.plan_path)
-        missing_labels = determine_missing_lm_eval_labels(current_plan)
-        if missing_labels:
-            lm_eval_command = [
+        if proceed:
+            refresh_plan_command = build_refresh_plan_command(
+                prereqs,
+                lm_eval_device=lm_eval_device,
+                lm_eval_env_items=lm_eval_env_items,
+            )
+            proceed = run_or_stop(
+                status=status,
+                output_path=output_path,
+                name='refresh_plan',
+                command=refresh_plan_command,
+                cwd=cwd,
+                dry_run=dry_run,
+            )
+
+        if proceed:
+            current_plan = load_json(prereqs.plan_path)
+            missing_labels = determine_missing_lm_eval_labels(current_plan)
+            if missing_labels:
+                lm_eval_command = [
+                    sys.executable,
+                    str(
+                        REPO_ROOT
+                        / 'tools'
+                        / 'run'
+                        / 'run_lm_eval_harness_external_eval.py'
+                    ),
+                    '--plan',
+                    str(prereqs.plan_path),
+                ]
+                if site_dir is not None:
+                    lm_eval_command.extend(['--site-dir', str(site_dir)])
+                for checkpoint_label in missing_labels:
+                    lm_eval_command.extend(
+                        ['--checkpoint-label', checkpoint_label]
+                    )
+                proceed = run_or_stop(
+                    status=status,
+                    output_path=output_path,
+                    name='lm_eval',
+                    command=lm_eval_command,
+                    cwd=cwd,
+                    dry_run=dry_run,
+                )
+            else:
+                record_step(
+                    status,
+                    output_path=output_path,
+                    step=skipped_step(
+                        'lm_eval',
+                        details={
+                            'reason': (
+                                'all runnable checkpoint results already exist'
+                            )
+                        },
+                    ),
+                )
+
+        if proceed:
+            checkpoint_scores_output = (
+                run_root / 'eval' / 'external_checkpoint_scores.json'
+            )
+            materialize_command = [
                 sys.executable,
                 str(
                     REPO_ROOT
                     / 'tools'
-                    / 'run'
-                    / 'run_lm_eval_harness_external_eval.py'
+                    / 'metrics'
+                    / 'materialize_lm_eval_harness_external_base_ability.py'
                 ),
-                '--plan',
-                str(prereqs.plan_path),
+                '--run-spec',
+                str(prereqs.run_spec_path),
+                '--checkpoint-scores-output',
+                str(checkpoint_scores_output),
             ]
-            if site_dir is not None:
-                lm_eval_command.extend(['--site-dir', str(site_dir)])
-            for checkpoint_label in missing_labels:
-                lm_eval_command.extend(
-                    ['--checkpoint-label', checkpoint_label]
-                )
             proceed = run_or_stop(
                 status=status,
                 output_path=output_path,
-                name='lm_eval',
-                command=lm_eval_command,
+                name='materialize',
+                command=materialize_command,
                 cwd=cwd,
                 dry_run=dry_run,
             )
-        else:
-            record_step(
+
+        if proceed:
+            checkpoint_eval_command = build_checkpoint_eval_command(
+                prereqs.eval_manifest,
+                run_root=run_root,
+            )
+            proceed = run_or_stop(
+                status=status,
+                output_path=output_path,
+                name='checkpoint_eval_with_base_ability',
+                command=checkpoint_eval_command,
+                cwd=cwd,
+                dry_run=dry_run,
+            )
+
+        if proceed:
+            if dry_run:
+                finalize_step = dry_run_step(
+                    'finalize_eval_outputs',
+                    command=['python', '-c', 'finalize_eval_outputs(...)'],
+                )
+            else:
+                finalize_eval_outputs(
+                    prereqs.eval_manifest,
+                    prereqs.eval_status_path,
+                )
+                finalize_step = completed_step('finalize_eval_outputs')
+            record_step(status, output_path=output_path, step=finalize_step)
+            return finish_status(
                 status,
                 output_path=output_path,
-                step=skipped_step(
-                    'lm_eval',
-                    details={
-                        'reason': (
-                            'all runnable checkpoint results already exist'
-                        )
-                    },
-                ),
+                status_name='succeeded',
             )
-
-    if proceed:
-        checkpoint_scores_output = (
-            run_root / 'eval' / 'external_checkpoint_scores.json'
-        )
-        materialize_command = [
-            sys.executable,
-            str(
-                REPO_ROOT
-                / 'tools'
-                / 'metrics'
-                / 'materialize_lm_eval_harness_external_base_ability.py'
-            ),
-            '--run-spec',
-            str(prereqs.run_spec_path),
-            '--checkpoint-scores-output',
-            str(checkpoint_scores_output),
-        ]
-        proceed = run_or_stop(
-            status=status,
-            output_path=output_path,
-            name='materialize',
-            command=materialize_command,
-            cwd=cwd,
-            dry_run=dry_run,
-        )
-
-    if proceed:
-        checkpoint_eval_command = build_checkpoint_eval_command(
-            prereqs.eval_manifest,
-            run_root=run_root,
-        )
-        proceed = run_or_stop(
-            status=status,
-            output_path=output_path,
-            name='checkpoint_eval_with_base_ability',
-            command=checkpoint_eval_command,
-            cwd=cwd,
-            dry_run=dry_run,
-        )
-
-    if proceed:
-        if dry_run:
-            finalize_step = dry_run_step(
-                'finalize_eval_outputs',
-                command=['python', '-c', 'finalize_eval_outputs(...)'],
-            )
-        else:
-            finalize_eval_outputs(
-                prereqs.eval_manifest,
-                prereqs.eval_status_path,
-            )
-            finalize_step = completed_step('finalize_eval_outputs')
-        record_step(status, output_path=output_path, step=finalize_step)
         return finish_status(
             status,
             output_path=output_path,
-            status_name='succeeded',
+            status_name='failed',
         )
-    return finish_status(
-        status,
-        output_path=output_path,
-        status_name='failed',
-    )
+    finally:
+        release_followup_lock(
+            lock_path=lock_path,
+            metadata=lock_metadata,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -659,6 +783,8 @@ def main(argv: list[str] | None = None) -> int:
         run_root=run_root,
         wait_run_roots=tuple(args.wait_run_roots or []),
         site_dir=None if args.site_dir is None else args.site_dir.resolve(),
+        lm_eval_device=args.lm_eval_device,
+        lm_eval_env_items=tuple(args.lm_eval_env_items or ()),
         dry_run=bool(args.dry_run),
         output_path=output_path,
     )

@@ -115,6 +115,8 @@ class RunLMEvalHarnessExternalEvalCLITest(unittest.TestCase):
                                     'hf',
                                     '--tasks',
                                     'hellaswag,humaneval',
+                                    '--output_path',
+                                    str(tmp_root / 'baseline'),
                                     '--confirm_run_unsafe_code',
                                 ],
                             }
@@ -138,6 +140,70 @@ class RunLMEvalHarnessExternalEvalCLITest(unittest.TestCase):
             payload = json.loads(completed.stdout)
             command = payload['checkpoint_statuses'][0]['command']
             self.assertIn('--confirm_run_unsafe_code', command)
+            task_commands = payload['checkpoint_statuses'][0]['task_commands']
+            self.assertEqual(
+                [item['task'] for item in task_commands],
+                ['hellaswag', 'humaneval'],
+            )
+            self.assertTrue(
+                task_commands[0]['output_path'].endswith('/hellaswag')
+            )
+            self.assertTrue(
+                task_commands[1]['output_path'].endswith('/humaneval')
+            )
+
+    def test_cli_dry_run_orders_fast_tasks_before_generation_tasks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            plan_path = tmp_root / 'lm_eval_harness_plan.json'
+            plan_path.write_text(
+                json.dumps(
+                    {
+                        'backend': 'lm_eval_harness',
+                        'checkpoint_plans': [
+                            {
+                                'checkpoint_label': 'baseline',
+                                'runnable': True,
+                                'command': [
+                                    'lm_eval',
+                                    '--model',
+                                    'hf',
+                                    '--tasks',
+                                    'humaneval,ifeval,mmlu,truthfulqa_mc2,winogrande,hellaswag',
+                                    '--output_path',
+                                    str(tmp_root / 'baseline'),
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding='utf-8',
+            )
+            completed = subprocess.run(
+                [
+                    'python3',
+                    str(SCRIPT_PATH),
+                    '--plan',
+                    str(plan_path),
+                    '--dry-run',
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            payload = json.loads(completed.stdout)
+            task_commands = payload['checkpoint_statuses'][0]['task_commands']
+            self.assertEqual(
+                [item['task'] for item in task_commands],
+                [
+                    'hellaswag',
+                    'winogrande',
+                    'truthfulqa_mc2',
+                    'mmlu',
+                    'ifeval',
+                    'humaneval',
+                ],
+            )
 
     def test_cli_marks_blocked_checkpoint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
