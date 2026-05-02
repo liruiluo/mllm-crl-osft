@@ -67,14 +67,30 @@ if Dispatch is not None:
             ):
                 return contextlib.nullcontext()
             if isinstance(actor_module_fsdp, FullyShardedDataParallel):
-                offload_to_cpu = self.redo_fsdp_param_offload_enabled()
-                return FullyShardedDataParallel.summon_full_params(
+                return self.redo_full_param_context(actor_module_fsdp)
+            return contextlib.nullcontext()
+
+        @contextlib.contextmanager
+        def redo_full_param_context(self, actor_module_fsdp):
+            load_on_entry = self.redo_fsdp_param_offload_enabled()
+            if load_on_entry:
+                from verl.utils.fsdp_utils import (
+                    load_fsdp_model_to_gpu,
+                    offload_fsdp_model_to_cpu,
+                )
+
+                load_fsdp_model_to_gpu(actor_module_fsdp)
+            try:
+                with FullyShardedDataParallel.summon_full_params(
                     actor_module_fsdp,
                     writeback=True,
                     recurse=True,
-                    offload_to_cpu=offload_to_cpu,
-                )
-            return contextlib.nullcontext()
+                    offload_to_cpu=False,
+                ):
+                    yield
+            finally:
+                if load_on_entry:
+                    offload_fsdp_model_to_cpu(actor_module_fsdp)
 
         def redo_fsdp_param_offload_enabled(self) -> bool:
             config = getattr(self, 'config', None)

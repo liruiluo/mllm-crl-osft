@@ -329,41 +329,45 @@ class MuonAscendEnvTest(unittest.TestCase):
 
 class MuonEvalRuntimePrepTest(unittest.TestCase):
     def test_prepare_method_eval_runtime_skips_without_atb(self) -> None:
-        with (
-            mock.patch(
-                'continual_reasoning_gym.core.adapters.muon.eval_support.maybe_prepare_atb_runtime_env',
-                return_value=None,
-            ) as prepare_atb,
-            mock.patch(
-                'continual_reasoning_gym.core.adapters.muon.eval_support.ensure_harmony_encoding_ready'
-            ) as ensure_harmony,
-            mock.patch(
-                'continual_reasoning_gym.core.adapters.muon.eval_support.'
-                'patch_vllm_ascend_sleep_saved_buffers'
-            ) as patch_sleep_buffers,
-        ):
-            prepare_method_eval_runtime('muon')
-            prepare_atb.assert_called_once_with()
-            ensure_harmony.assert_not_called()
-            patch_sleep_buffers.assert_not_called()
+        for method_id in ('muon', 'fire', 'redo'):
+            with self.subTest(method_id=method_id):
+                with (
+                    mock.patch(
+                        'continual_reasoning_gym.core.adapters.muon.eval_support.maybe_prepare_atb_runtime_env',
+                        return_value=None,
+                    ) as prepare_atb,
+                    mock.patch(
+                        'continual_reasoning_gym.core.adapters.muon.eval_support.ensure_harmony_encoding_ready'
+                    ) as ensure_harmony,
+                    mock.patch(
+                        'continual_reasoning_gym.core.adapters.muon.eval_support.'
+                        'patch_vllm_ascend_sleep_saved_buffers'
+                    ) as patch_sleep_buffers,
+                ):
+                    prepare_method_eval_runtime(method_id)
+                    prepare_atb.assert_called_once_with()
+                    ensure_harmony.assert_not_called()
+                    patch_sleep_buffers.assert_not_called()
 
     def test_prepare_method_eval_runtime_bootstraps_any_ascend_eval(
         self,
     ) -> None:
-        with (
-            mock.patch(
-                'continual_reasoning_gym.core.adapters.muon.eval_support.maybe_prepare_atb_runtime_env',
-                return_value='/fake/atb',
-            ) as prepare_atb,
-            mock.patch(
-                'continual_reasoning_gym.core.adapters.muon.eval_support.ensure_harmony_encoding_ready'
-            ) as ensure_harmony,
-            mock.patch(
-                'continual_reasoning_gym.core.adapters.muon.eval_support.'
-                'patch_vllm_ascend_sleep_saved_buffers'
-            ) as patch_sleep_buffers,
-        ):
-            prepare_method_eval_runtime('muon')
-            prepare_atb.assert_called_once_with()
-            ensure_harmony.assert_called_once_with()
-            patch_sleep_buffers.assert_called_once_with()
+        for method_id in ('muon', 'fire', 'redo'):
+            with self.subTest(method_id=method_id):
+                with (
+                    mock.patch(
+                        'continual_reasoning_gym.core.adapters.muon.eval_support.maybe_prepare_atb_runtime_env',
+                        return_value='/fake/atb',
+                    ) as prepare_atb,
+                    mock.patch(
+                        'continual_reasoning_gym.core.adapters.muon.eval_support.ensure_harmony_encoding_ready'
+                    ) as ensure_harmony,
+                    mock.patch(
+                        'continual_reasoning_gym.core.adapters.muon.eval_support.'
+                        'patch_vllm_ascend_sleep_saved_buffers'
+                    ) as patch_sleep_buffers,
+                ):
+                    prepare_method_eval_runtime(method_id)
+                    prepare_atb.assert_called_once_with()
+                    ensure_harmony.assert_called_once_with()
+                    patch_sleep_buffers.assert_called_once_with()

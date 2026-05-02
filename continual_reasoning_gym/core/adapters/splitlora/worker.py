@@ -214,14 +214,15 @@ if Dispatch is not None:
                         FullyShardedDataParallel,
                     )
                 ):
-                    offload_to_cpu = (
-                        self.splitlora_fsdp_param_offload_enabled()
-                    )
+                    # SplitLoRA task transitions mutate adapter state but do
+                    # not need full model parameters resident on GPU. Keeping
+                    # the summon on CPU avoids stage-boundary OOM spikes on
+                    # full-precision gathers.
                     return FullyShardedDataParallel.summon_full_params(
                         actor_module_fsdp,
                         writeback=True,
                         recurse=True,
-                        offload_to_cpu=offload_to_cpu,
+                        offload_to_cpu=True,
                     )
             except Exception:
                 return contextlib.nullcontext()

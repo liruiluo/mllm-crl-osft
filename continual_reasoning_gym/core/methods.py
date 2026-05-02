@@ -69,6 +69,7 @@ METHOD_SPECS = (
         note='直接重置/回收神经元',
         train_module='continual_reasoning_gym.core.adapters.redo.train',
         runner_module='continual_reasoning_gym.core.adapters.redo.task_runner',
+        eval_support_module='continual_reasoning_gym.core.adapters.redo.eval_support',
         eval_kind='checkpoint_cl_local',
     ),
     MethodSpec(
@@ -78,6 +79,7 @@ METHOD_SPECS = (
         note='带正交约束的重置方法',
         train_module='continual_reasoning_gym.core.adapters.fire.train',
         runner_module='continual_reasoning_gym.core.adapters.fire.task_runner',
+        eval_support_module='continual_reasoning_gym.core.adapters.fire.eval_support',
         eval_kind='checkpoint_cl_local',
     ),
     MethodSpec(

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import contextlib
+import sys
 import unittest
+from types import ModuleType
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest import mock
@@ -33,6 +35,31 @@ class FakeFSDP:
         yield
 
 
+class FakeFSDPUtils:
+    calls: ClassVar[list[tuple[str, object]]] = []
+
+    @classmethod
+    def reset(cls) -> None:
+        cls.calls.clear()
+
+    @staticmethod
+    def load_fsdp_model_to_gpu(module) -> None:
+        FakeFSDPUtils.calls.append(('load', module))
+
+    @staticmethod
+    def offload_fsdp_model_to_cpu(module) -> None:
+        FakeFSDPUtils.calls.append(('offload', module))
+
+
+def fake_fsdp_utils_module() -> ModuleType:
+    module = ModuleType('verl.utils.fsdp_utils')
+    module.load_fsdp_model_to_gpu = FakeFSDPUtils.load_fsdp_model_to_gpu
+    module.offload_fsdp_model_to_cpu = (
+        FakeFSDPUtils.offload_fsdp_model_to_cpu
+    )
+    return module
+
+
 class FIREWorkerRuntimeTest(unittest.TestCase):
     def build_worker(self, *, param_offload: bool):
         worker_cls = fire_worker.FIREActorRolloutRefWorker
@@ -50,16 +77,29 @@ class FIREWorkerRuntimeTest(unittest.TestCase):
 
     def test_fire_param_context_uses_cpu_offload_when_enabled(self) -> None:
         FakeFSDP.calls.clear()
+        FakeFSDPUtils.reset()
         worker = self.build_worker(param_offload=True)
         with (
             mock.patch.object(fire_worker, 'FullyShardedDataParallel', FakeFSDP),
+            mock.patch.dict(
+                sys.modules,
+                {'verl.utils.fsdp_utils': fake_fsdp_utils_module()},
+            ),
             fire_worker.FIREActorRolloutRefWorker.fire_param_context(worker),
         ):
             pass
-        self.assertEqual(FakeFSDP.calls[-1]['offload_to_cpu'], True)
+        self.assertEqual(FakeFSDP.calls[-1]['offload_to_cpu'], False)
+        self.assertEqual(
+            FakeFSDPUtils.calls,
+            [
+                ('load', worker.actor_module_fsdp),
+                ('offload', worker.actor_module_fsdp),
+            ],
+        )
 
     def test_fire_param_context_keeps_device_params_when_not_offloaded(self) -> None:
         FakeFSDP.calls.clear()
+        FakeFSDPUtils.reset()
         worker = self.build_worker(param_offload=False)
         with (
             mock.patch.object(fire_worker, 'FullyShardedDataParallel', FakeFSDP),
@@ -67,6 +107,7 @@ class FIREWorkerRuntimeTest(unittest.TestCase):
         ):
             pass
         self.assertEqual(FakeFSDP.calls[-1]['offload_to_cpu'], False)
+        self.assertEqual(FakeFSDPUtils.calls, [])
 
 
 class REDOWorkerRuntimeTest(unittest.TestCase):
@@ -86,16 +127,29 @@ class REDOWorkerRuntimeTest(unittest.TestCase):
 
     def test_redo_param_context_uses_cpu_offload_when_enabled(self) -> None:
         FakeFSDP.calls.clear()
+        FakeFSDPUtils.reset()
         worker = self.build_worker(param_offload=True)
         with (
             mock.patch.object(redo_worker, 'FullyShardedDataParallel', FakeFSDP),
+            mock.patch.dict(
+                sys.modules,
+                {'verl.utils.fsdp_utils': fake_fsdp_utils_module()},
+            ),
             redo_worker.REDOActorRolloutRefWorker.redo_param_context(worker),
         ):
             pass
-        self.assertEqual(FakeFSDP.calls[-1]['offload_to_cpu'], True)
+        self.assertEqual(FakeFSDP.calls[-1]['offload_to_cpu'], False)
+        self.assertEqual(
+            FakeFSDPUtils.calls,
+            [
+                ('load', worker.actor_module_fsdp),
+                ('offload', worker.actor_module_fsdp),
+            ],
+        )
 
     def test_redo_param_context_keeps_device_params_when_not_offloaded(self) -> None:
         FakeFSDP.calls.clear()
+        FakeFSDPUtils.reset()
         worker = self.build_worker(param_offload=False)
         with (
             mock.patch.object(redo_worker, 'FullyShardedDataParallel', FakeFSDP),
@@ -103,6 +157,7 @@ class REDOWorkerRuntimeTest(unittest.TestCase):
         ):
             pass
         self.assertEqual(FakeFSDP.calls[-1]['offload_to_cpu'], False)
+        self.assertEqual(FakeFSDPUtils.calls, [])
 
 
 if __name__ == '__main__':
