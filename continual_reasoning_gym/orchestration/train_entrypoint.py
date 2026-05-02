@@ -49,6 +49,21 @@ ppo_config_path = (
     Path(run_ppo.__code__.co_filename).resolve().parent / 'config'
 )
 
+RAY_RUNTIME_ENV_PASSTHROUGH_KEYS = (
+    'LD_LIBRARY_PATH',
+    'PATH',
+    'ASCEND_HOME_PATH',
+    'ASCEND_OPP_PATH',
+    'ASCEND_AICPU_PATH',
+    'ASCEND_TOOLKIT_HOME',
+    'ASCEND_CUSTOM_OPP_PATH',
+    'ATB_HOME_PATH',
+    'TIKTOKEN_ENCODINGS_BASE',
+    'CUDA_VISIBLE_DEVICES',
+    'NPU_VISIBLE_DEVICES',
+    'ASCEND_RT_VISIBLE_DEVICES',
+)
+
 
 def build_runtime_pythonpath_entries() -> list[str]:
     pythonpath_entries: list[str] = []
@@ -106,6 +121,14 @@ def inject_ray_runtime_pythonpath(config: DictConfig) -> None:
         config.ray_kwargs.ray_init.runtime_env.env_vars.PYTHONPATH = (
             os.pathsep.join(pythonpath_entries)
         )
+        for env_key in RAY_RUNTIME_ENV_PASSTHROUGH_KEYS:
+            env_value = os.environ.get(env_key)
+            if env_value:
+                setattr(
+                    config.ray_kwargs.ray_init.runtime_env.env_vars,
+                    env_key,
+                    env_value,
+                )
 
 
 def run_reasoning_gym_ppo(

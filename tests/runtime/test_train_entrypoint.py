@@ -171,6 +171,50 @@ class TrainEntrypointRuntimeEnvTests(unittest.TestCase):
             self.assertIn('/config/path', pythonpath_entries)
             self.assertIn('/env/path', pythonpath_entries)
 
+    def test_inject_ray_runtime_pythonpath_passthroughs_visible_devices(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            workspace_root = Path(tmp_dir) / 'workspace'
+            benchmark_root = workspace_root / 'continual-reasoning-gym'
+            benchmark_root.mkdir(parents=True)
+
+            config = to_namespace({})
+
+            with mock.patch.object(
+                self.module,
+                'BENCHMARK_ROOT',
+                benchmark_root,
+            ), mock.patch.object(
+                self.module,
+                'WORKSPACE_ROOT',
+                workspace_root,
+            ), mock.patch.dict(
+                os.environ,
+                {
+                    'NPU_VISIBLE_DEVICES': '4,5,6,7',
+                    'ASCEND_RT_VISIBLE_DEVICES': '4,5,6,7',
+                },
+                clear=False,
+            ), mock.patch.dict(
+                sys.modules,
+                {'omegaconf': self.fake_omegaconf},
+            ):
+                self.module.inject_ray_runtime_pythonpath(config)
+
+            env_vars = select_attr(
+                config,
+                'ray_kwargs.ray_init.runtime_env.env_vars',
+            )
+            self.assertEqual(
+                env_vars.NPU_VISIBLE_DEVICES,
+                '4,5,6,7',
+            )
+            self.assertEqual(
+                env_vars.ASCEND_RT_VISIBLE_DEVICES,
+                '4,5,6,7',
+            )
+
     def test_inject_ray_runtime_pythonpath_creates_missing_nodes(
         self,
     ) -> None:
