@@ -58,6 +58,24 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--seed', type=int, default=20260430)
     parser.add_argument('--max-rows', type=int, default=None)
     parser.add_argument(
+        '--include-tag',
+        action='append',
+        default=[],
+        help='keep only records with this VisuLogic tag/category; repeatable',
+    )
+    parser.add_argument(
+        '--exclude-tag',
+        action='append',
+        default=[],
+        help='drop records with this VisuLogic tag/category; repeatable',
+    )
+    parser.add_argument(
+        '--taxonomy',
+        type=str,
+        default='VLM vanilla-multitask',
+        help='taxonomy label written into manifest.json',
+    )
+    parser.add_argument(
         '--allow-missing-images',
         action='store_true',
         help='skip local image existence checks, useful for dry remote manifests',
@@ -98,6 +116,9 @@ def main() -> int:
         seed=args.seed,
         strict_images=not args.allow_missing_images,
         max_rows=args.max_rows,
+        include_tags=args.include_tag,
+        exclude_tags=args.exclude_tag,
+        taxonomy=args.taxonomy,
     )
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0

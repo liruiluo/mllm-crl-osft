@@ -11,13 +11,26 @@ RUN_ROOT="${RUN_ROOT:-/workspace/runs/crl-benchmark/vlm_verl/visulogic_verl_mult
 RUN_TAG="${RUN_TAG:-$(date +%Y%m%d-%H%M%S)}"
 DATA_ROOT="${DATA_ROOT:-${RUN_ROOT}/data}"
 RESULT_ROOT="${RESULT_ROOT:-${RUN_ROOT}/results/qwen2_5vl7b_${RUN_TAG}}"
+TIKTOKEN_ENCODINGS_BASE_WAS_SET="${TIKTOKEN_ENCODINGS_BASE+x}"
 TIKTOKEN_ENCODINGS_BASE="${TIKTOKEN_ENCODINGS_BASE:-${RUN_ROOT}/tiktoken_cache}"
+BASELINE_KIND="${BASELINE_KIND:-vanilla-multitask}"
+TAXONOMY="${TAXONOMY:-VLM ${BASELINE_KIND}}"
+EXPERIMENT_NAME="${EXPERIMENT_NAME:-vlm_${BASELINE_KIND//-/_}_verl}"
+TRAINER_LOGGER="${TRAINER_LOGGER:-console}"
+INCLUDE_TAGS="${INCLUDE_TAGS:-}"
+EXCLUDE_TAGS="${EXCLUDE_TAGS:-}"
+N_GPUS_PER_NODE="${N_GPUS_PER_NODE:-8}"
+TOTAL_TRAINING_STEPS="${TOTAL_TRAINING_STEPS:-}"
+RESUME_MODE="${RESUME_MODE:-auto}"
+RESUME_FROM_PATH="${RESUME_FROM_PATH:-}"
+VAL_BEFORE_TRAIN="${VAL_BEFORE_TRAIN:-True}"
 TRAIN_BATCH_SIZE="${TRAIN_BATCH_SIZE:-128}"
 VAL_BATCH_SIZE="${VAL_BATCH_SIZE:-128}"
 PPO_MINI_BATCH_SIZE="${PPO_MINI_BATCH_SIZE:-128}"
 PPO_MICRO_BATCH_SIZE_PER_GPU="${PPO_MICRO_BATCH_SIZE_PER_GPU:-2}"
 ROLLOUT_N="${ROLLOUT_N:-16}"
-ROLLOUT_GPU_MEMORY_UTILIZATION="${ROLLOUT_GPU_MEMORY_UTILIZATION:-0.6}"
+ROLLOUT_GPU_MEMORY_UTILIZATION="${ROLLOUT_GPU_MEMORY_UTILIZATION:-0.5}"
+ROLLOUT_MAX_MODEL_LEN="${ROLLOUT_MAX_MODEL_LEN:-4096}"
 TOTAL_EPOCHS="${TOTAL_EPOCHS:-1}"
 SAVE_FREQ="${SAVE_FREQ:-10}"
 TEST_FREQ="${TEST_FREQ:-10}"
@@ -56,6 +69,41 @@ while [[ $# -gt 0 ]]; do
       ALLOW_BUSY_GPU=1
       shift
       ;;
+    --baseline-kind)
+      BASELINE_KIND="$2"
+      TAXONOMY="VLM ${BASELINE_KIND}"
+      EXPERIMENT_NAME="vlm_${BASELINE_KIND//-/_}_verl"
+      shift 2
+      ;;
+    --experiment-name)
+      EXPERIMENT_NAME="$2"
+      shift 2
+      ;;
+    --taxonomy)
+      TAXONOMY="$2"
+      shift 2
+      ;;
+    --include-tag)
+      INCLUDE_TAGS="${INCLUDE_TAGS:+${INCLUDE_TAGS}|}$2"
+      shift 2
+      ;;
+    --exclude-tag)
+      EXCLUDE_TAGS="${EXCLUDE_TAGS:+${EXCLUDE_TAGS}|}$2"
+      shift 2
+      ;;
+    --total-training-steps)
+      TOTAL_TRAINING_STEPS="$2"
+      shift 2
+      ;;
+    --resume-from-path)
+      RESUME_MODE="resume_path"
+      RESUME_FROM_PATH="$2"
+      shift 2
+      ;;
+    --resume-mode)
+      RESUME_MODE="$2"
+      shift 2
+      ;;
     --run-tag)
       RUN_TAG="$2"
       RESULT_ROOT="${RUN_ROOT}/results/qwen2_5vl7b_${RUN_TAG}"
@@ -65,6 +113,9 @@ while [[ $# -gt 0 ]]; do
       RUN_ROOT="$2"
       DATA_ROOT="${RUN_ROOT}/data"
       RESULT_ROOT="${RUN_ROOT}/results/qwen2_5vl7b_${RUN_TAG}"
+      if [[ -z "$TIKTOKEN_ENCODINGS_BASE_WAS_SET" ]]; then
+        TIKTOKEN_ENCODINGS_BASE="${RUN_ROOT}/tiktoken_cache"
+      fi
       shift 2
       ;;
     *)
@@ -101,8 +152,26 @@ require_path() {
   fi
 }
 
+append_tag_args() {
+  local option="$1"
+  local tags="$2"
+  [[ -z "$tags" ]] && return 0
+  local old_ifs="$IFS"
+  IFS='|'
+  read -r -a tag_parts <<< "$tags"
+  IFS="$old_ifs"
+  local tag
+  for tag in "${tag_parts[@]}"; do
+    [[ -z "$tag" ]] && continue
+    TAG_ARGS+=("$option" "$tag")
+  done
+}
+
 run_prepare_data() {
   mkdir -p "$DATA_ROOT"
+  local TAG_ARGS=()
+  append_tag_args --include-tag "$INCLUDE_TAGS"
+  append_tag_args --exclude-tag "$EXCLUDE_TAGS"
   PYTHONPATH="${CRG_ROOT}:${PYTHONPATH:-}" \
     "$PYTHON_BIN" "$CRG_ROOT/tools/prepare/prepare_visulogic_verl_dataset.py" \
       --input-jsonl "$INPUT_JSONL" \
@@ -110,7 +179,9 @@ run_prepare_data() {
       --image-uri-root "$IMAGE_URI_ROOT" \
       --out-dir "$DATA_ROOT" \
       --val-ratio 0.02 \
-      --seed 20260430
+      --seed 20260430 \
+      --taxonomy "$TAXONOMY" \
+      "${TAG_ARGS[@]}"
 }
 
 check_ready() {
@@ -140,16 +211,23 @@ smoke_overrides() {
     cat <<'EOF'
  \
   data.train_max_samples=8 \
-  data.val_max_samples=8 \
+  data.val_max_samples=8
+EOF
+    if [[ -z "$TOTAL_TRAINING_STEPS" ]]; then
+      cat <<'EOF'
+ \
   trainer.total_training_steps=1
 EOF
+    fi
   fi
 }
-
 build_command() {
   cat <<EOF
 cd "$VERL_ROOT"
+# VisuLogic source JSONL: "$INPUT_JSONL"
 export TIKTOKEN_ENCODINGS_BASE="$TIKTOKEN_ENCODINGS_BASE"
+export WANDB_MODE="${WANDB_MODE:-disabled}"
+export WANDB_DISABLED="${WANDB_DISABLED:-true}"
 PYTHONPATH="$CRG_ROOT:$VERL_ROOT:\${PYTHONPATH:-}" "$PYTHON_BIN" -m verl.trainer.main_ppo \\
   algorithm.adv_estimator=grpo \\
   data.train_files="$DATA_ROOT/train.parquet" \\
@@ -177,6 +255,7 @@ PYTHONPATH="$CRG_ROOT:$VERL_ROOT:\${PYTHONPATH:-}" "$PYTHON_BIN" -m verl.trainer
   actor_rollout_ref.rollout.name=vllm \\
   actor_rollout_ref.rollout.tensor_model_parallel_size=1 \\
   actor_rollout_ref.rollout.gpu_memory_utilization=$ROLLOUT_GPU_MEMORY_UTILIZATION \\
+  actor_rollout_ref.rollout.max_model_len=$ROLLOUT_MAX_MODEL_LEN \\
   actor_rollout_ref.rollout.n=$ROLLOUT_N \\
   actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=4 \\
   actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=4 \\
@@ -184,14 +263,19 @@ PYTHONPATH="$CRG_ROOT:$VERL_ROOT:\${PYTHONPATH:-}" "$PYTHON_BIN" -m verl.trainer
   actor_rollout_ref.rollout.enable_chunked_prefill=False \\
   algorithm.use_kl_in_reward=False \\
   trainer.project_name=crl_benchmark_vlm \\
-  trainer.experiment_name=vlm_vanilla_multitask_verl \\
-  trainer.n_gpus_per_node=8 \\
+  trainer.logger=$TRAINER_LOGGER \\
+  trainer.experiment_name=$EXPERIMENT_NAME \\
+  trainer.n_gpus_per_node=$N_GPUS_PER_NODE \\
   trainer.nnodes=1 \\
   trainer.save_freq=$SAVE_FREQ \\
   trainer.test_freq=$TEST_FREQ \\
   trainer.total_epochs=$TOTAL_EPOCHS \\
-  ++ray_kwargs.ray_init.runtime_env.env_vars.TIKTOKEN_ENCODINGS_BASE="$TIKTOKEN_ENCODINGS_BASE" \
-  ++ray_kwargs.ray_init.runtime_env.env_vars.PYTHONPATH="$CRG_ROOT:$VERL_ROOT:${PYTHONPATH:-}" \
+  trainer.total_training_steps=${TOTAL_TRAINING_STEPS:-null} \\
+  trainer.resume_mode=$RESUME_MODE \\
+  trainer.resume_from_path=${RESUME_FROM_PATH:-null} \\
+  trainer.val_before_train=$VAL_BEFORE_TRAIN \\
+  ++ray_kwargs.ray_init.runtime_env.env_vars.TIKTOKEN_ENCODINGS_BASE="$TIKTOKEN_ENCODINGS_BASE" \\
+  ++ray_kwargs.ray_init.runtime_env.env_vars.PYTHONPATH="$CRG_ROOT:$VERL_ROOT:\${PYTHONPATH:-}" \\
   trainer.default_local_dir="$RESULT_ROOT"$(smoke_overrides)
 EOF
 }

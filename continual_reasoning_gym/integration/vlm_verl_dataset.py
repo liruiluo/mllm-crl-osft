@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 import json
@@ -9,6 +10,30 @@ from typing import Any
 
 
 ParquetWriter = Callable[[Sequence[dict[str, Any]], Path], None]
+TAG_FIELDS = ('tag', 'category', 'task')
+ANSWER_FIELDS = ('answer', 'label')
+
+
+@dataclass(frozen=True)
+class VisuLogicTaggedTrainResult:
+    input_jsonl: Path
+    out_jsonl: Path
+    manifest_path: Path
+    total_count: int
+    tagged_count: int
+    missing_count: int
+    tag_counts: dict[str, int]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'input_jsonl': str(self.input_jsonl),
+            'out_jsonl': str(self.out_jsonl),
+            'manifest_path': str(self.manifest_path),
+            'total_count': self.total_count,
+            'tagged_count': self.tagged_count,
+            'missing_count': self.missing_count,
+            'tag_counts': dict(self.tag_counts),
+        }
 
 
 @dataclass(frozen=True)
@@ -67,12 +92,25 @@ def convert_visulogic_record_to_verl_row(
                 f'VisuLogic row {row_index} has missing image files: {missing}'
             )
 
-    answer = str(record.get('answer') or '').strip().upper()
-    if answer not in {'A', 'B', 'C', 'D'}:
-        raise ValueError(
-            f'VisuLogic row {row_index} has invalid answer: {answer!r}'
-        )
+    answer = extract_visulogic_answer(record, row_index=row_index)
     record_id = str(record.get('id') or row_index)
+    tag = extract_visulogic_tag(record)
+    task_id = slugify_tag(tag) if tag else 'visulogic'
+    extra_info = {
+        'id': record_id,
+        'index': row_index,
+        'split': split,
+        'answer': answer,
+        'question': question,
+        'task_family': 'visulogic',
+        'task_id': task_id,
+        'image_refs': image_refs,
+        'image_uris': [item['image'] for item in image_payloads],
+        'source_path': str(source_path) if source_path is not None else '',
+    }
+    if tag:
+        extra_info['tag'] = tag
+
     return {
         'data_source': 'visulogic',
         'prompt': [
@@ -84,17 +122,7 @@ def convert_visulogic_record_to_verl_row(
         'images': image_payloads,
         'ability': 'vlm_logic',
         'reward_model': {'style': 'rule', 'ground_truth': answer},
-        'extra_info': {
-            'id': record_id,
-            'index': row_index,
-            'split': split,
-            'answer': answer,
-            'question': question,
-            'task_family': 'visulogic',
-            'image_refs': image_refs,
-            'image_uris': [item['image'] for item in image_payloads],
-            'source_path': str(source_path) if source_path is not None else '',
-        },
+        'extra_info': extra_info,
     }
 
 
@@ -103,7 +131,12 @@ def extract_visulogic_message_parts(
 ) -> tuple[list[str], list[str]]:
     raw_message = record.get('message')
     if raw_message is None:
-        raise ValueError('VisuLogic record is missing message')
+        image_path = record.get('image_path') or record.get('image')
+        if not image_path:
+            raise ValueError('VisuLogic record is missing message/image_path')
+        text = str(record.get('question') or '').strip()
+        return [str(image_path)], [text] if text else []
+
     messages = json.loads(raw_message) if isinstance(raw_message, str) else raw_message
     if not isinstance(messages, list):
         raise ValueError('VisuLogic message must be a JSON list')
@@ -133,6 +166,36 @@ def extract_visulogic_message_parts(
                 if text:
                     text_parts.append(str(text))
     return image_refs, text_parts
+
+
+def extract_visulogic_answer(record: dict[str, Any], *, row_index: int) -> str:
+    answer = ''
+    for field in ANSWER_FIELDS:
+        value = record.get(field)
+        if value is not None:
+            answer = str(value).strip().upper()
+            break
+    if answer not in {'A', 'B', 'C', 'D'}:
+        raise ValueError(
+            f'VisuLogic row {row_index} has invalid answer/label: {answer!r}'
+        )
+    return answer
+
+
+def extract_visulogic_tag(record: dict[str, Any]) -> str | None:
+    for field in TAG_FIELDS:
+        value = record.get(field)
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return None
+
+
+def slugify_tag(tag: str) -> str:
+    normalized = ''.join(
+        char.lower() if char.isalnum() else '_'
+        for char in tag.strip()
+    )
+    return '_'.join(part for part in normalized.split('_') if part)
 
 
 def resolve_image_file(image_ref: str, image_root: Path) -> Path:
@@ -183,7 +246,11 @@ def iter_visulogic_verl_rows(
     image_uri_root: str | None = None,
     strict_images: bool = True,
     max_rows: int | None = None,
+    include_tags: Sequence[str] | None = None,
+    exclude_tags: Sequence[str] | None = None,
 ) -> Iterable[dict[str, Any]]:
+    include_tag_set = normalize_tag_set(include_tags)
+    exclude_tag_set = normalize_tag_set(exclude_tags)
     with input_jsonl.open(encoding='utf-8') as handle:
         for row_index, line in enumerate(handle):
             if max_rows is not None and row_index >= max_rows:
@@ -192,6 +259,12 @@ def iter_visulogic_verl_rows(
             if not line:
                 continue
             record = json.loads(line)
+            if not should_keep_visulogic_record(
+                record,
+                include_tags=include_tag_set,
+                exclude_tags=exclude_tag_set,
+            ):
+                continue
             yield convert_visulogic_record_to_verl_row(
                 record,
                 image_root=image_root,
@@ -200,6 +273,31 @@ def iter_visulogic_verl_rows(
                 strict_images=strict_images,
                 source_path=input_jsonl,
             )
+
+
+def normalize_tag_set(tags: Sequence[str] | None) -> set[str]:
+    if not tags:
+        return set()
+    return {normalize_tag(tag) for tag in tags if str(tag).strip()}
+
+
+def normalize_tag(tag: str) -> str:
+    return ' '.join(str(tag).strip().lower().split())
+
+
+def should_keep_visulogic_record(
+    record: dict[str, Any],
+    *,
+    include_tags: set[str],
+    exclude_tags: set[str],
+) -> bool:
+    tag = extract_visulogic_tag(record)
+    normalized_tag = normalize_tag(tag) if tag else None
+    if include_tags and normalized_tag not in include_tags:
+        return False
+    if exclude_tags and normalized_tag in exclude_tags:
+        return False
+    return True
 
 
 def split_verl_rows(
@@ -249,6 +347,9 @@ def prepare_visulogic_verl_dataset(
     seed: int = 20260430,
     strict_images: bool = True,
     max_rows: int | None = None,
+    include_tags: Sequence[str] | None = None,
+    exclude_tags: Sequence[str] | None = None,
+    taxonomy: str = 'VLM vanilla-multitask',
     parquet_writer: ParquetWriter | None = None,
 ) -> VisuLogicVerlPrepareResult:
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -259,8 +360,17 @@ def prepare_visulogic_verl_dataset(
             image_uri_root=image_uri_root,
             strict_images=strict_images,
             max_rows=max_rows,
+            include_tags=include_tags,
+            exclude_tags=exclude_tags,
         )
     )
+    if not rows:
+        source_tags = collect_visulogic_source_tags(input_jsonl, max_rows=max_rows)
+        raise ValueError(
+            'no VisuLogic rows matched the requested tag filter; '
+            f'include_tags={list(include_tags or [])}, '
+            f'exclude_tags={list(exclude_tags or [])}, source_tags={source_tags}'
+        )
     train_rows, val_rows = split_verl_rows(
         rows,
         val_ratio=val_ratio,
@@ -291,9 +401,12 @@ def prepare_visulogic_verl_dataset(
         'seed': seed,
         'strict_images': strict_images,
         'max_rows': max_rows,
+        'include_tags': list(include_tags or []),
+        'exclude_tags': list(exclude_tags or []),
+        'tag_counts': count_verl_rows_by_tag(rows),
         'data_source': 'visulogic',
         'framework': 'verl',
-        'taxonomy': 'VLM vanilla-multitask',
+        'taxonomy': taxonomy,
     }
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
@@ -301,6 +414,246 @@ def prepare_visulogic_verl_dataset(
     )
     return result
 
+
+def collect_visulogic_source_tags(
+    input_jsonl: Path,
+    *,
+    max_rows: int | None = None,
+) -> dict[str, int]:
+    counter: Counter[str] = Counter()
+    seen_untagged = 0
+    with input_jsonl.open(encoding='utf-8') as handle:
+        for row_index, line in enumerate(handle):
+            if max_rows is not None and row_index >= max_rows:
+                break
+            if not line.strip():
+                continue
+            tag = extract_visulogic_tag(json.loads(line))
+            if tag:
+                counter[tag] += 1
+            else:
+                seen_untagged += 1
+    result = dict(counter)
+    if seen_untagged:
+        result['<untagged>'] = seen_untagged
+    return result
+
+
+def count_verl_rows_by_tag(rows: Sequence[dict[str, Any]]) -> dict[str, int]:
+    counter: Counter[str] = Counter()
+    for row in rows:
+        tag = (row.get('extra_info') or {}).get('tag')
+        counter[str(tag) if tag else '<untagged>'] += 1
+    return dict(counter)
+
+
+
+def load_visulogic_tag_map(
+    tag_map_path: Path,
+    *,
+    id_field: str = 'id',
+    tag_field: str | None = None,
+) -> dict[str, str]:
+    if not tag_map_path.is_file():
+        raise FileNotFoundError(f'missing VisuLogic tag map: {tag_map_path}')
+    if tag_map_path.suffix == '.jsonl':
+        records = []
+        with tag_map_path.open(encoding='utf-8') as handle:
+            for line in handle:
+                line = line.strip()
+                if line:
+                    records.append(json.loads(line))
+    else:
+        payload = json.loads(tag_map_path.read_text(encoding='utf-8'))
+        if isinstance(payload, dict):
+            if all(not isinstance(value, dict) for value in payload.values()):
+                return {
+                    str(key): normalize_materialized_tag(str(value))
+                    for key, value in payload.items()
+                    if str(value).strip()
+                }
+            records = list(payload.values())
+        elif isinstance(payload, list):
+            records = payload
+        else:
+            raise ValueError('VisuLogic tag map JSON must be an object or list')
+
+    tag_map: dict[str, str] = {}
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            raise ValueError(f'tag map row {index} is not an object')
+        record_id = record.get(id_field)
+        if record_id is None or not str(record_id).strip():
+            raise ValueError(f'tag map row {index} is missing id field {id_field!r}')
+        tag = extract_tag_from_mapping_record(record, tag_field=tag_field)
+        if tag is None:
+            raise ValueError(f'tag map row {index} is missing a tag/category/task field')
+        normalized_tag = normalize_materialized_tag(tag)
+        record_id_text = str(record_id)
+        prior = tag_map.get(record_id_text)
+        if prior is not None and normalize_tag(prior) != normalize_tag(normalized_tag):
+            raise ValueError(
+                f'conflicting tags for VisuLogic id {record_id_text}: '
+                f'{prior!r} vs {normalized_tag!r}'
+            )
+        tag_map[record_id_text] = normalized_tag
+    return tag_map
+
+
+def extract_tag_from_mapping_record(
+    record: dict[str, Any],
+    *,
+    tag_field: str | None = None,
+) -> str | None:
+    fields = (tag_field,) if tag_field else TAG_FIELDS
+    for field in fields:
+        if field is None:
+            continue
+        value = record.get(field)
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return None
+
+
+def normalize_materialized_tag(tag: str) -> str:
+    return ' '.join(str(tag).strip().split())
+
+
+def load_optional_tag_map_manifest(tag_map_path: Path | None) -> dict[str, Any]:
+    if tag_map_path is None:
+        return {}
+    candidates = [
+        tag_map_path.with_suffix('.manifest.json'),
+        tag_map_path.with_name(f'{tag_map_path.name}.manifest.json'),
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            payload = json.loads(candidate.read_text(encoding='utf-8'))
+            if not isinstance(payload, dict):
+                raise ValueError(f'tag map manifest must be an object: {candidate}')
+            return payload
+    return {}
+
+
+def materialize_tagged_visulogic_train_jsonl(
+    *,
+    input_jsonl: Path,
+    out_jsonl: Path,
+    manifest_path: Path | None = None,
+    tag_map_path: Path | None = None,
+    id_field: str = 'id',
+    tag_field: str | None = None,
+    strict_complete: bool = True,
+    force: bool = False,
+) -> VisuLogicTaggedTrainResult:
+    if not input_jsonl.is_file():
+        raise FileNotFoundError(f'missing VisuLogic input jsonl: {input_jsonl}')
+    if out_jsonl.exists() and not force:
+        raise FileExistsError(f'output already exists; pass force=True: {out_jsonl}')
+    resolved_manifest_path = manifest_path or out_jsonl.with_name(
+        f'{out_jsonl.stem}.manifest.json'
+    )
+    if resolved_manifest_path.exists() and not force:
+        raise FileExistsError(
+            f'manifest already exists; pass force=True: {resolved_manifest_path}'
+        )
+
+    tag_map = (
+        load_visulogic_tag_map(
+            tag_map_path,
+            id_field=id_field,
+            tag_field=tag_field,
+        )
+        if tag_map_path is not None
+        else {}
+    )
+    tag_map_manifest = load_optional_tag_map_manifest(tag_map_path)
+    tag_source_kind = str(tag_map_manifest.get('source_kind') or '')
+    uses_eval_or_staged_labels = bool(
+        tag_map_manifest.get('uses_eval_or_staged_labels', False)
+    )
+    official_row_level_labels = bool(
+        tag_map_manifest.get('official_row_level_labels', False)
+    )
+    heuristic_tags_require_result_reporting = bool(
+        tag_map_manifest.get('heuristic_tags_require_result_reporting', False)
+    )
+    materialized_records: list[dict[str, Any]] = []
+    missing_ids: list[str] = []
+    tag_counter: Counter[str] = Counter()
+
+    with input_jsonl.open(encoding='utf-8') as handle:
+        for row_index, line in enumerate(handle):
+            line = line.strip()
+            if not line:
+                continue
+            record = json.loads(line)
+            record_id = str(record.get(id_field) or row_index)
+            existing_tag = extract_visulogic_tag(record)
+            mapped_tag = tag_map.get(record_id)
+            if existing_tag and mapped_tag and normalize_tag(existing_tag) != normalize_tag(mapped_tag):
+                raise ValueError(
+                    f'conflicting tag for VisuLogic id {record_id}: '
+                    f'existing={existing_tag!r}, mapped={mapped_tag!r}'
+                )
+            tag = existing_tag or mapped_tag
+            copied = dict(record)
+            if tag:
+                copied['tag'] = normalize_materialized_tag(tag)
+                tag_counter[copied['tag']] += 1
+            else:
+                missing_ids.append(record_id)
+            materialized_records.append(copied)
+
+    if strict_complete and missing_ids:
+        sample = ', '.join(missing_ids[:10])
+        raise ValueError(
+            'tagged VisuLogic train materialization is incomplete: '
+            f'{len(missing_ids)} rows have no tag; sample ids: {sample}'
+        )
+
+    out_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    resolved_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_jsonl.open('w', encoding='utf-8') as handle:
+        for record in materialized_records:
+            handle.write(json.dumps(record, ensure_ascii=False) + '\n')
+
+    total_count = len(materialized_records)
+    tagged_count = total_count - len(missing_ids)
+    manifest = {
+        'schema': 'visulogic_tagged_train_manifest_v1',
+        'input_jsonl': str(input_jsonl),
+        'out_jsonl': str(out_jsonl),
+        'tag_map_path': str(tag_map_path) if tag_map_path is not None else '',
+        'id_field': id_field,
+        'tag_field': tag_field or '',
+        'strict_complete': strict_complete,
+        'total_count': total_count,
+        'tagged_count': tagged_count,
+        'missing_count': len(missing_ids),
+        'missing_ids_sample': missing_ids[:20],
+        'tag_counts': dict(tag_counter),
+        'tag_source_kind': tag_source_kind,
+        'official_row_level_labels': official_row_level_labels,
+        'uses_eval_or_staged_labels': uses_eval_or_staged_labels,
+        'heuristic_tags_require_result_reporting': heuristic_tags_require_result_reporting,
+        'safe_for_full_vlm_crl_or_singletask': (
+            strict_complete and not missing_ids and not uses_eval_or_staged_labels
+        ),
+    }
+    resolved_manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + '\n',
+        encoding='utf-8',
+    )
+    return VisuLogicTaggedTrainResult(
+        input_jsonl=input_jsonl,
+        out_jsonl=out_jsonl,
+        manifest_path=resolved_manifest_path,
+        total_count=total_count,
+        tagged_count=tagged_count,
+        missing_count=len(missing_ids),
+        tag_counts=dict(tag_counter),
+    )
 
 def write_verl_parquet_rows(rows: Sequence[dict[str, Any]], path: Path) -> None:
     try:
@@ -320,6 +673,7 @@ def run_visulogic_verl_dataset_self_test() -> dict[str, object]:
             'id': '00000',
             'question': 'Question A?\nA: A\nB: B\nC: C\nD: D',
             'answer': 'D',
+            'tag': 'Quantitative Reasoning',
             'message': json.dumps(
                 [
                     {
@@ -335,18 +689,9 @@ def run_visulogic_verl_dataset_self_test() -> dict[str, object]:
         {
             'id': '00001',
             'question': 'Question B?\nA: A\nB: B\nC: C\nD: D',
-            'answer': 'B',
-            'message': json.dumps(
-                [
-                    {
-                        'role': 'user',
-                        'content': [
-                            {'type': 'image', 'image': 'images/00001.png'},
-                            {'type': 'text', 'text': 'Question B?'},
-                        ],
-                    }
-                ]
-            ),
+            'label': 'B',
+            'tag': 'Spatial Reasoning',
+            'image_path': 'images/00001.png',
         },
     ]
     image_root = Path('/workspace/external-data/VisuLogic-Train/images')
@@ -360,6 +705,10 @@ def run_visulogic_verl_dataset_self_test() -> dict[str, object]:
         )
         for index, record in enumerate(records)
     ]
+    filtered_rows = list(
+        row for row in rows
+        if row['extra_info'].get('tag') == 'Quantitative Reasoning'
+    )
     train_rows, val_rows = split_verl_rows(rows, val_ratio=0.5, seed=1)
     sample = train_rows[0] if train_rows else val_rows[0]
     checks = {
@@ -372,6 +721,9 @@ def run_visulogic_verl_dataset_self_test() -> dict[str, object]:
             'C',
             'D',
         },
+        'has_tag_metadata': all('tag' in row['extra_info'] for row in rows),
+        'supports_image_path_format': rows[1]['reward_model']['ground_truth'] == 'B',
+        'filtered_row_count': len(filtered_rows),
         'split_counts': [len(train_rows), len(val_rows)],
     }
     passed = all(

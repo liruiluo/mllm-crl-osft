@@ -1,0 +1,26 @@
+# Canonical VLM vanilla-crl VERL runner defaults.
+# Runs first-wave VisuLogic domains sequentially and resumes each stage from the previous stage checkpoint.
+# Requires a tagged VisuLogic train JSONL; official visulogic_train_qwen.jsonl is untagged.
+
+framework: verl
+taxonomy: VLM vanilla-crl
+device: gpu
+runner: example_scripts/vlm/run_visulogic_verl_vanilla_crl_8gpu.sh
+requires_tagged_train_jsonl: true
+stage_order:
+  - stage_id: quantitative_reasoning
+    tag: Quantitative Reasoning
+  - stage_id: spatial_reasoning
+    tag: Spatial Reasoning
+  - stage_id: positional_reasoning
+    tag: Positional Reasoning
+steps_per_stage: 80
+model: /workspace/model-cache/Qwen2.5-VL-7B-Instruct
+input_jsonl: /workspace/external-data/VisuLogic-Train/visulogic_train_qwen_tagged.jsonl
+image_root: /workspace/external-data/VisuLogic-Train/images
+image_uri_root: file:///workspace/external-data/VisuLogic-Train/images
+run_root: /workspace/runs/crl-benchmark/vlm_verl/visulogic_verl_crl
+trainer:
+  n_gpus_per_node: 8
+  nnodes: 1
+  total_epochs: 1
