@@ -1,0 +1,19 @@
+reasoning_gym:
+  dataset_size: 20000
+  developer_prompt: DeepSeekZero
+  datasets:
+    base_conversion:
+      weight: 1
+curriculum:
+  enabled: false
+crl:
+  enabled: false
+  valid_ratio: 0.1
+  val_dataset_size: 256
+  train_seed: 1
+  val_seed: 2
+  task_seed_stride: 1000
+reference_suite:
+  reference_type: direct_single_task
+  source_task_config: conf/task_config/crl_tasks_algorithmic.yaml
+  task_name: base_conversion

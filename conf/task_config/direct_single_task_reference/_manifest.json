@@ -1,0 +1,58 @@
+{
+  "suite_type": "direct_single_task_reference",
+  "generated_at": "2026-05-02T14:31:14.468606+00:00",
+  "source_config": "conf/task_config/crl_tasks_algorithmic.yaml",
+  "crl_enabled": false,
+  "tasks": [
+    {
+      "task_name": "base_conversion",
+      "config_path": "conf/task_config/direct_single_task_reference/base_conversion.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "binary_alternation",
+      "config_path": "conf/task_config/direct_single_task_reference/binary_alternation.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "binary_matrix",
+      "config_path": "conf/task_config/direct_single_task_reference/binary_matrix.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "caesar_cipher",
+      "config_path": "conf/task_config/direct_single_task_reference/caesar_cipher.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "cryptarithm",
+      "config_path": "conf/task_config/direct_single_task_reference/cryptarithm.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "isomorphic_strings",
+      "config_path": "conf/task_config/direct_single_task_reference/isomorphic_strings.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "jugs",
+      "config_path": "conf/task_config/direct_single_task_reference/jugs.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "rotate_matrix",
+      "config_path": "conf/task_config/direct_single_task_reference/rotate_matrix.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "string_manipulation",
+      "config_path": "conf/task_config/direct_single_task_reference/string_manipulation.yaml",
+      "status": "not_started"
+    },
+    {
+      "task_name": "ab",
+      "config_path": "conf/task_config/direct_single_task_reference/ab.yaml",
+      "status": "not_started"
+    }
+  ]
+}
