@@ -10,6 +10,7 @@
 - 从公开 benchmark dataset source bootstrap 本地 data root
 - 从公开 training dataset source bootstrap 本地 training-data root，并把必需 jsonl/images 链回 external training repo
 - 为 VERL VLM runner 准备 VisuLogic parquet，例如 `prepare_visulogic_verl_dataset.py`
+- 为 VLM `vanilla-crl` / `vanilla-singletask` 生成非泄漏 tagged train JSONL：先用 `draft_visulogic_train_tag_map.py` 从 train-side solution JSONL 生成 heuristic tag map，再用 `materialize_visulogic_tagged_train.py` 物化 tagged train JSONL；没有完整 train-side tag map 时默认拒绝写 full baseline 输入
 
 不放：
 - 真正执行训练 / eval 的 CLI

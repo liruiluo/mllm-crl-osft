@@ -43,7 +43,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--remote-workspace-root',
         type=Path,
-        default=Path('/workspace/crl-benchmark-workspace'),
+        default=None,
+        help=(
+            'optional remote workspace root override; when omitted, the audit '
+            'uses the target-host-specific default root'
+        ),
     )
     return parser
 

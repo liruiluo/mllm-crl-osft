@@ -18,6 +18,9 @@ from continual_reasoning_gym.integration.vlm_suite_train_data import (
 
 
 DEFAULT_REMOTE_WORKSPACE_ROOT = Path('/workspace/crl-benchmark-workspace')
+REMOTE_WORKSPACE_ROOT_BY_TARGET_HOST = {
+    '8gpu': Path('/mnt/local0/luolirui/projects/crlvr'),
+}
 DEFAULT_VLM_TARGET_HOST = '8gpu'
 DEFAULT_VLM_LANE_RELATIVE_ROOT = (
     Path('运行产物')
@@ -59,7 +62,7 @@ def audit_vlm_suite_remote_handoff(
     benchmark_data_root: Path | None = None,
     train_data_root: Path | None = None,
     target_host: str = DEFAULT_VLM_TARGET_HOST,
-    remote_workspace_root: Path = DEFAULT_REMOTE_WORKSPACE_ROOT,
+    remote_workspace_root: Path | None = None,
     addr_probe: Callable[[str], bool] | None = None,
     ray_cli_probe: Callable[[], bool] | None = None,
     ray_python_probe: Callable[[], bool] | None = None,
@@ -70,6 +73,7 @@ def audit_vlm_suite_remote_handoff(
         eval_root=eval_root,
         benchmark_data_root=benchmark_data_root,
         train_data_root=train_data_root,
+        target_host=target_host,
         remote_workspace_root=remote_workspace_root,
     )
     sync_items = _build_vlm_sync_items(
@@ -158,7 +162,8 @@ def _resolve_vlm_handoff_paths(
     eval_root: Path | None,
     benchmark_data_root: Path | None,
     train_data_root: Path | None,
-    remote_workspace_root: Path,
+    target_host: str | None,
+    remote_workspace_root: Path | None,
 ) -> dict[str, Path]:
     resolved_repo_root = (
         Path(__file__).resolve().parents[2]
@@ -194,8 +199,21 @@ def _resolve_vlm_handoff_paths(
             if train_data_root is None
             else train_data_root.resolve()
         ),
-        'remote_workspace_root': remote_workspace_root,
+        'remote_workspace_root': (
+            remote_workspace_root
+            if remote_workspace_root is not None
+            else default_remote_workspace_root_for_target(target_host)
+        ),
     }
+
+
+def default_remote_workspace_root_for_target(target_host: str | None) -> Path:
+    if target_host is None:
+        return DEFAULT_REMOTE_WORKSPACE_ROOT
+    return REMOTE_WORKSPACE_ROOT_BY_TARGET_HOST.get(
+        target_host,
+        DEFAULT_REMOTE_WORKSPACE_ROOT,
+    )
 
 
 def _build_vlm_sync_items(

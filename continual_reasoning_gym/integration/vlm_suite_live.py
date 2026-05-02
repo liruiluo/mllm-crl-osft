@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import contextlib
+import io
 import importlib.util
+import importlib
 from pathlib import Path
 import shutil
 import socket
 import subprocess
+import sys
 from typing import Callable
 
 
@@ -132,6 +136,9 @@ def audit_vlm_suite_live_prereqs(
         else (vlm_root.resolve().parent / 'VisuLogic-Eval')
     )
     eval_root_exists = resolved_eval_root.is_dir()
+    eval_front_door_import_ok, eval_front_door_error = _probe_eval_front_door_import(
+        resolved_eval_root
+    )
     ray_cli_available = (
         ray_cli_probe() if ray_cli_probe is not None else shutil.which('ray') is not None
     )
@@ -196,6 +203,8 @@ def audit_vlm_suite_live_prereqs(
         )
     if not eval_root_exists:
         blockers.append('missing_local_eval_reference_root')
+    elif not eval_front_door_import_ok:
+        blockers.append('eval_front_door_import_failed')
     if not ray_cli_available:
         blockers.append('missing_ray_cli')
     if not ray_python_available:
@@ -214,6 +223,8 @@ def audit_vlm_suite_live_prereqs(
         ],
         'eval_reference_root': str(resolved_eval_root),
         'eval_reference_root_exists': eval_root_exists,
+        'eval_front_door_import_ok': eval_front_door_import_ok,
+        'eval_front_door_error': eval_front_door_error,
         'ray_cli_available': ray_cli_available,
         'ray_python_available': ray_python_available,
         'profiles': profile_reports,
@@ -236,6 +247,28 @@ def _default_addr_probe(addr: str) -> bool:
     finally:
         sock.close()
     return True
+
+
+def _probe_eval_front_door_import(eval_root: Path) -> tuple[bool, str | None]:
+    if not eval_root.is_dir():
+        return False, 'missing_eval_root'
+    eval_root_str = str(eval_root)
+    inserted = False
+    if eval_root_str not in sys.path:
+        sys.path.insert(0, eval_root_str)
+        inserted = True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            importlib.import_module('evaluation.eval_model')
+    except Exception as exc:  # pragma: no cover - exercised via audit CLI
+        return False, f'{type(exc).__name__}: {exc}'
+    finally:
+        if inserted:
+            try:
+                sys.path.remove(eval_root_str)
+            except ValueError:
+                pass
+    return True, None
 
 
 def _parse_http_addr(addr: str) -> tuple[str, int]:

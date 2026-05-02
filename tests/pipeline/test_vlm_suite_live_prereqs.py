@@ -45,7 +45,7 @@ class VlmSuiteLivePrereqsTest(unittest.TestCase):
             vlm_root = root / 'VisuLogic-Train'
             eval_root = root / 'VisuLogic-Eval'
             _install_fake_vlm_root(vlm_root)
-            eval_root.mkdir(parents=True, exist_ok=True)
+            _install_fake_eval_root(eval_root)
             contracts = build_vlm_suite_live_contract(vlm_root=vlm_root)
             self.assertEqual(
                 [contract.profile_id for contract in contracts],
@@ -138,6 +138,17 @@ def _install_fake_vlm_root(vlm_root: Path) -> None:
     (examples_root / 'visulogic_train_internvl.jsonl').write_text('[]\n', encoding='utf-8')
     (examples_root / 'images').mkdir(parents=True, exist_ok=True)
     (examples_root / 'images' / '00000.png').write_bytes(b'png')
+
+
+def _install_fake_eval_root(eval_root: Path) -> None:
+    package_root = eval_root / 'evaluation'
+    package_root.mkdir(parents=True, exist_ok=True)
+    (package_root / '__init__.py').write_text('', encoding='utf-8')
+    (package_root / 'eval_model.py').write_text(
+        'def main():\n'
+        '    return "ok"\n',
+        encoding='utf-8',
+    )
 
 
 if __name__ == '__main__':
