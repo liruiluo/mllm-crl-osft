@@ -41,12 +41,13 @@ SUITE_SPECS = (
         title='VLM suite',
         implementation_state='external_training_root_only',
         external_code_root='VisuLogic-Train',
-        external_code_root_kind='external_training_root',
+        external_code_root_kind='external_vendor_training_root_readonly',
         bridge_module='continual_reasoning_gym.integration.vlm_suite_bridge',
         eval_reference_root='VisuLogic-Eval',
         note=(
-            '当前已本地落地训练 root；first-wave 先冻结为 Quantitative / Spatial / Positional '
-            '三组 domain，Attribute / Stylistic / Other 显式 deferred。'
+            'VisuLogic-Train / VisuLogic-Eval 是只读上游 sibling repos；训练/评测数据 '
+            '放在 benchmark-owned external-data root。first-wave 先冻结为 Quantitative / '
+            'Spatial / Positional 三组 domain，Attribute / Stylistic / Other 显式 deferred。'
         ),
         task_groups=(
             SuiteTaskGroupSpec(

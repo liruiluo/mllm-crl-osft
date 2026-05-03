@@ -98,6 +98,7 @@ def audit_vlm_suite_remote_handoff(
     )
     local_live_prereq_audit = audit_vlm_suite_live_prereqs(
         vlm_root=resolved_paths['vlm_root'],
+        train_data_root=resolved_paths['train_data_root'],
         eval_root=resolved_paths['eval_root'],
         addr_probe=addr_probe,
         ray_cli_probe=ray_cli_probe,
@@ -117,6 +118,14 @@ def audit_vlm_suite_remote_handoff(
         target_host=target_host,
         remote_vlm_root=resolved_paths['remote_workspace_root'] / 'code' / 'VisuLogic-Train',
         remote_eval_root=resolved_paths['remote_workspace_root'] / 'code' / 'VisuLogic-Eval',
+        remote_train_data_root=(
+            resolved_paths['remote_workspace_root']
+            / '运行产物'
+            / '实验产物'
+            / 'continual-reasoning-gym'
+            / 'external-data'
+            / 'VisuLogic-Train'
+        ),
         remote_benchmark_data_root=(
             resolved_paths['remote_workspace_root']
             / '运行产物'
@@ -284,6 +293,7 @@ def _build_vlm_remote_commands(
     target_host: str,
     remote_vlm_root: Path,
     remote_eval_root: Path,
+    remote_train_data_root: Path,
     remote_benchmark_data_root: Path,
     remote_lane_root: Path,
     remote_manifest_path: Path,
@@ -293,6 +303,7 @@ def _build_vlm_remote_commands(
             'python3',
             'tools/audit/audit_vlm_suite_live_prereqs.py',
             '--vlm-root', str(remote_vlm_root),
+            '--train-data-root', str(remote_train_data_root),
             '--eval-root', str(remote_eval_root),
         ],
         'prepare_lane': [

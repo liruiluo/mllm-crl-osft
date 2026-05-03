@@ -112,7 +112,7 @@
 
 - `prepare/prepare_vlm_suite_stage_inputs.py`：从官方 `VisuLogic` benchmark data root 的 `data.jsonl + images/` 生成 selected VLM first-wave 三阶段的 benchmark-owned staged `data.jsonl` 输入，并在各 stage artifact root 下挂稳定的 `images/` 入口。
 - `prepare/bootstrap_vlm_suite_benchmark_data.py` / `audit/audit_vlm_suite_benchmark_data.py`：把公开 `VisuLogic` benchmark data source 下载/解压成 stable 本地 data root，并审计 `data.jsonl + images/` 是否已经齐全，避免 staged VLM lane 继续依赖手工下载。
-- `prepare/bootstrap_vlm_suite_train_data.py` / `audit/audit_vlm_suite_train_data.py`：把公开 `VisuLogic-Train` 的 `qwen/internvl` 训练 jsonl 和 `images.zip` 下载/解压成 stable 本地 training-data root，并把 `jsonl + images/` symlink 回 `VisuLogic-Train/examples/visulogic/`，让 VLM live prerequisite 不再卡在训练数据缺失。
+- `prepare/bootstrap_vlm_suite_train_data.py` / `audit/audit_vlm_suite_train_data.py`：把公开 `VisuLogic-Train` 的 `qwen/internvl` 训练 jsonl 和 `images.zip` 下载/解压成 stable benchmark-owned training-data root；不要写入或 symlink 回 `VisuLogic-Train/examples/visulogic/`，上游 vendor repo 保持只读干净。
 - `run/start_vlm_suite_local_ray_head.py`：把 `VisuLogic-Train/examples/visulogic/train.sh` 的本地 Ray head 启动合同固定成 repo-owned front door；在 Ray 已安装时可直接启动，在 Ray 未安装时至少能提供准确的 canonical command，而不是继续靠 README 复制粘贴。
 - `run/run_vlm_suite_external_eval_stage.py` / `run/run_vlm_suite_external_eval_lane.py`：用 prepared VLM lane manifest 调 `VisuLogic-Eval` 的真 eval 脚本，把 staged `data.jsonl` 跑成 canonical `generation.log` + `eval_output.jsonl`，再可选 materialize family result。
 

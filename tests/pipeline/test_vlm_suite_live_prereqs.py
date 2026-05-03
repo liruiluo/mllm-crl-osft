@@ -46,13 +46,19 @@ class VlmSuiteLivePrereqsTest(unittest.TestCase):
             eval_root = root / 'VisuLogic-Eval'
             _install_fake_vlm_root(vlm_root)
             _install_fake_eval_root(eval_root)
-            contracts = build_vlm_suite_live_contract(vlm_root=vlm_root)
+            train_data_root = root / 'external-data' / 'VisuLogic-Train'
+            _install_fake_train_data_root(train_data_root)
+            contracts = build_vlm_suite_live_contract(
+                vlm_root=vlm_root,
+                train_data_root=train_data_root,
+            )
             self.assertEqual(
                 [contract.profile_id for contract in contracts],
                 ['qwen2_5vl7b_rloo', 'internvl2_5_38b_rloo'],
             )
             report = audit_vlm_suite_live_prereqs(
                 vlm_root=vlm_root,
+                train_data_root=train_data_root,
                 eval_root=eval_root,
                 addr_probe=lambda addr: addr in {
                     'http://127.0.0.1:8265',
@@ -74,12 +80,15 @@ class VlmSuiteLivePrereqsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             vlm_root = root / 'VisuLogic-Train'
+            train_data_root = root / 'external-data' / 'VisuLogic-Train'
             _install_fake_vlm_root(vlm_root)
+            _install_fake_train_data_root(train_data_root)
             result = subprocess.run(
                 [
                     sys.executable,
                     str(REPO_ROOT / 'tools/audit/audit_vlm_suite_live_prereqs.py'),
                     '--vlm-root', str(vlm_root),
+                    '--train-data-root', str(train_data_root),
                 ],
                 cwd=REPO_ROOT,
                 capture_output=True,
@@ -134,10 +143,13 @@ def _install_fake_vlm_root(vlm_root: Path) -> None:
     }
     for name, payload in script_payloads.items():
         (examples_root / name).write_text(payload + '\n', encoding='utf-8')
-    (examples_root / 'visulogic_train_qwen.jsonl').write_text('[]\n', encoding='utf-8')
-    (examples_root / 'visulogic_train_internvl.jsonl').write_text('[]\n', encoding='utf-8')
-    (examples_root / 'images').mkdir(parents=True, exist_ok=True)
-    (examples_root / 'images' / '00000.png').write_bytes(b'png')
+
+
+def _install_fake_train_data_root(data_root: Path) -> None:
+    (data_root / 'images').mkdir(parents=True, exist_ok=True)
+    (data_root / 'visulogic_train_qwen.jsonl').write_text('[]\n', encoding='utf-8')
+    (data_root / 'visulogic_train_internvl.jsonl').write_text('[]\n', encoding='utf-8')
+    (data_root / 'images' / '00000.png').write_bytes(b'png')
 
 
 def _install_fake_eval_root(eval_root: Path) -> None:

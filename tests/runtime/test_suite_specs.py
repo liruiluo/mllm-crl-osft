@@ -63,6 +63,7 @@ class SuiteSpecsTest(unittest.TestCase):
     def test_vlm_suite_tracks_eval_reference_root(self) -> None:
         vlm = resolve_suite_spec('vlm')
         self.assertEqual(vlm.external_code_root, 'VisuLogic-Train')
+        self.assertEqual(vlm.external_code_root_kind, 'external_vendor_training_root_readonly')
         self.assertEqual(vlm.eval_reference_root, 'VisuLogic-Eval')
         self.assertEqual(
             vlm.bridge_module,

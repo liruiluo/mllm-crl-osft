@@ -151,10 +151,6 @@ EXPORT_MAP = {
         'continual_reasoning_gym.integration.vlm_suite_train_data',
         'bootstrap_vlm_suite_train_data_root',
     ),
-    'sync_vlm_suite_train_data_links': (
-        'continual_reasoning_gym.integration.vlm_suite_train_data',
-        'sync_vlm_suite_train_data_links',
-    ),
     'build_vlm_suite_local_ray_head_contract': (
         'continual_reasoning_gym.integration.vlm_suite_live',
         'build_vlm_suite_local_ray_head_contract',

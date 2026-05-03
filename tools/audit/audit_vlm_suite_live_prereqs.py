@@ -29,13 +29,21 @@ audit_vlm_suite_live_prereqs = load_attr(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            'Audit whether the local VisuLogic training root and optional '
-            'VisuLogic-Eval sibling root satisfy the current VLM suite '
-            'first-wave live prerequisites, including train jsonl/images '
-            'links plus local Ray availability.'
+            'Audit whether the local VisuLogic training code root, benchmark-owned '
+            'VisuLogic train-data root, and optional VisuLogic-Eval sibling root '
+            'satisfy the current VLM suite first-wave live prerequisites.'
         )
     )
     parser.add_argument('--vlm-root', type=Path, required=True)
+    parser.add_argument(
+        '--train-data-root',
+        type=Path,
+        default=None,
+        help=(
+            'optional benchmark-owned VisuLogic-Train data root; defaults to '
+            'the workspace output external-data/VisuLogic-Train root'
+        ),
+    )
     parser.add_argument(
         '--eval-root',
         type=Path,
@@ -50,6 +58,7 @@ def main() -> int:
     args = parser.parse_args()
     result = audit_vlm_suite_live_prereqs(
         vlm_root=args.vlm_root.resolve(),
+        train_data_root=args.train_data_root.resolve() if args.train_data_root else None,
         eval_root=args.eval_root.resolve() if args.eval_root else None,
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))

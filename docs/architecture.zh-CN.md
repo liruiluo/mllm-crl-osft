@@ -282,7 +282,7 @@ VLM suite 也不应继续停在“只有 external training root + 方案文档�
 
 当前这条线也不再只停在单文件 materializer。`continual_reasoning_gym/integration/vlm_suite_lane.py` 已把 selected 第一波三阶段的 canonical lane contract 固定下来：为每个 stage 冻结 `eval_output.jsonl` 落点、stage payload 路径和 family result 路径，并提供 lane-level validate / materialize glue。对应 repo-owned front doors 是：
 
-再往前一层，VLM 现在也不再是纯被动文件消费者：lane contract 已把 staged `data.jsonl` / `images/` / `generation.log` / `eval_output.jsonl` 作为 benchmark-owned 槽位固定下来，并新增 single-stage / whole-lane external eval front doors，可直接调用 `VisuLogic-Eval/evaluation/eval_model.py` 把输出写回 canonical lane root；与此同时，`vlm_suite_data.py` + `bootstrap_vlm_suite_benchmark_data.py` 已把公开 `VisuLogic` 的 benchmark data source 收成 benchmark-owned 本地 `data_root`，`prepare_vlm_suite_stage_inputs.py` 再从这个 `data_root` 生成 selected 三阶段的 staged 输入，而不是继续手工下载、手工解压、手工拆 jsonl。进一步地，`vlm_suite_train_data.py` + `bootstrap_vlm_suite_train_data.py` 已把公开 `VisuLogic-Train` 的 `qwen/internvl` 训练 jsonl 与 `images.zip` 收成 benchmark-owned 本地 training-data root，并把 `jsonl + images/` symlink 回 `VisuLogic-Train/examples/visulogic/`；`vlm_suite_live.py` 还把 `train.sh` 的 head-node Ray 启动合同固定成 repo-owned canonical command。因而当前 VLM live blocker 已经进一步收窄为：Ray 本身是否已安装并可达，而不再是训练数据或启动命令仍停在 README 里。
+再往前一层，VLM 现在也不再是纯被动文件消费者：lane contract 已把 staged `data.jsonl` / `images/` / `generation.log` / `eval_output.jsonl` 作为 benchmark-owned 槽位固定下来，并新增 single-stage / whole-lane external eval front doors，可直接调用 `VisuLogic-Eval/evaluation/eval_model.py` 把输出写回 canonical lane root；与此同时，`vlm_suite_data.py` + `bootstrap_vlm_suite_benchmark_data.py` 已把公开 `VisuLogic` 的 benchmark data source 收成 benchmark-owned 本地 `data_root`，`prepare_vlm_suite_stage_inputs.py` 再从这个 `data_root` 生成 selected 三阶段的 staged 输入，而不是继续手工下载、手工解压、手工拆 jsonl。进一步地，`vlm_suite_train_data.py` + `bootstrap_vlm_suite_train_data.py` 已把公开 `VisuLogic-Train` 的 `qwen/internvl` 训练 jsonl 与 `images.zip` 收成 benchmark-owned 本地 training-data root；`VisuLogic-Train` / `VisuLogic-Eval` 作为上游 sibling repos 保持只读干净，runner 和 audit 通过显式 `train_data_root` 使用数据，不再把数据 symlink 回上游 repo。因而当前 VLM live blocker 应聚焦于 Ray / reward service / 远端运行环境，而不是手工改上游仓。
 
 - `tools/prepare/prepare_vlm_suite_lane.py`
 - `tools/audit/audit_vlm_suite_lane.py`
@@ -291,7 +291,7 @@ VLM suite 也不应继续停在“只有 external training root + 方案文档�
 - `tools/run/run_vlm_suite_external_eval_stage.py`
 - `tools/run/run_vlm_suite_external_eval_lane.py`
 
-再往 live prerequisite 层推进时，VLM 也不应只留一句“后面再看 VisuLogic”。当前 `continual_reasoning_gym/integration/vlm_suite_live.py` + `tools/audit/audit_vlm_suite_live_prereqs.py` 已专门把本地 `VisuLogic-Train` 的训练脚本、launch wrapper、训练 jsonl、Ray 地址、reward URL，以及 sibling `VisuLogic-Eval` **eval code root** 是否存在，写成 benchmark-owned blocker report。这样 VLM suite 下一步如果卡住，也能先明确是 bridge 还没补，还是 live prerequisites 还没齐。
+再往 live prerequisite 层推进时，VLM 也不应只留一句“后面再看 VisuLogic”。当前 `continual_reasoning_gym/integration/vlm_suite_live.py` + `tools/audit/audit_vlm_suite_live_prereqs.py` 已专门把本地只读 `VisuLogic-Train` 的训练脚本、launch wrapper、benchmark-owned train-data root、Ray 地址、reward URL，以及 sibling `VisuLogic-Eval` **eval code root** 是否存在，写成 benchmark-owned blocker report。这样 VLM suite 下一步如果卡住，也能先明确是 bridge 还没补，还是 live prerequisites 还没齐。
 
 
 ## Multi-suite remote handoff layer

@@ -38,8 +38,20 @@ class VlmSuiteRayHeadContract:
 def build_vlm_suite_live_contract(
     *,
     vlm_root: Path,
+    train_data_root: Path | None = None,
 ) -> tuple[VlmSuiteTrainProfileContract, ...]:
     vlm_root = vlm_root.resolve()
+    workspace_root = vlm_root.parent.parent
+    resolved_train_data_root = (
+        train_data_root.resolve()
+        if train_data_root is not None
+        else workspace_root
+        / '运行产物'
+        / '实验产物'
+        / 'continual-reasoning-gym'
+        / 'external-data'
+        / 'VisuLogic-Train'
+    ).resolve()
     examples_root = vlm_root / 'examples' / 'visulogic'
     return (
         VlmSuiteTrainProfileContract(
@@ -47,8 +59,8 @@ def build_vlm_suite_live_contract(
             title='Qwen2.5-VL-7B RLOO',
             script_path=examples_root / 'rloo_qwen2_5vl7b.sh',
             launch_wrapper_path=examples_root / 'srun_qwen2_5vl7b.sh',
-            dataset_path=examples_root / 'visulogic_train_qwen.jsonl',
-            images_path=examples_root / 'images',
+            dataset_path=resolved_train_data_root / 'visulogic_train_qwen.jsonl',
+            images_path=resolved_train_data_root / 'images',
             pretrain_model_id='Qwen/Qwen2.5-VL-7B-Instruct',
             ray_address='http://127.0.0.1:8265',
             reward_url='http://127.0.0.1:5000/get_reward',
@@ -58,8 +70,8 @@ def build_vlm_suite_live_contract(
             title='InternVL2.5-38B RLOO',
             script_path=examples_root / 'rloo_internvl2_5_38b.sh',
             launch_wrapper_path=examples_root / 'srun_internvl2_5_38b.sh',
-            dataset_path=examples_root / 'visulogic_train_internvl.jsonl',
-            images_path=examples_root / 'images',
+            dataset_path=resolved_train_data_root / 'visulogic_train_internvl.jsonl',
+            images_path=resolved_train_data_root / 'images',
             pretrain_model_id='OpenGVLab/InternVL2_5-38B',
             ray_address='http://127.0.0.1:8265',
             reward_url='http://127.0.0.1:5000/get_reward',
@@ -123,13 +135,17 @@ def start_vlm_suite_local_ray_head(*, dry_run: bool = False) -> dict[str, object
 def audit_vlm_suite_live_prereqs(
     *,
     vlm_root: Path,
+    train_data_root: Path | None = None,
     eval_root: Path | None = None,
     addr_probe: Callable[[str], bool] | None = None,
     ray_cli_probe: Callable[[], bool] | None = None,
     ray_python_probe: Callable[[], bool] | None = None,
 ) -> dict[str, object]:
     probe = addr_probe or _default_addr_probe
-    contracts = build_vlm_suite_live_contract(vlm_root=vlm_root)
+    contracts = build_vlm_suite_live_contract(
+        vlm_root=vlm_root,
+        train_data_root=train_data_root,
+    )
     resolved_eval_root = (
         eval_root.resolve()
         if eval_root is not None
@@ -221,6 +237,7 @@ def audit_vlm_suite_live_prereqs(
             'stylistic_reasoning',
             'other',
         ],
+        'train_data_root': str(contracts[0].dataset_path.parent),
         'eval_reference_root': str(resolved_eval_root),
         'eval_reference_root_exists': eval_root_exists,
         'eval_front_door_import_ok': eval_front_door_import_ok,

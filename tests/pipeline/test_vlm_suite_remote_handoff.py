@@ -55,6 +55,9 @@ class VlmSuiteRemoteHandoffTest(unittest.TestCase):
                 'tools/prepare/prepare_vlm_suite_stage_inputs.py',
                 payload['remote_commands']['commands']['prepare_stage_inputs']['shell'],
             )
+            live_audit_shell = payload['remote_commands']['commands']['audit_live_prereqs']['shell']
+            self.assertIn('--train-data-root', live_audit_shell)
+            self.assertIn('external-data/VisuLogic-Train', live_audit_shell)
 
     def test_remote_handoff_cli_uses_explicit_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -110,10 +113,6 @@ def _install_fake_vlm_root(vlm_root: Path) -> None:
         'srun_internvl2_5_38b.sh',
     ):
         (examples_root / name).write_text('#!/usr/bin/env bash\n', encoding='utf-8')
-    (examples_root / 'visulogic_train_qwen.jsonl').write_text('[]\n', encoding='utf-8')
-    (examples_root / 'visulogic_train_internvl.jsonl').write_text('[]\n', encoding='utf-8')
-    (examples_root / 'images').mkdir(parents=True, exist_ok=True)
-    (examples_root / 'images' / '00000.png').write_bytes(b'png')
 
 
 def _install_fake_benchmark_data_root(data_root: Path) -> None:

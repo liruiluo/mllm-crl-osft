@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             'Audit whether a local VisuLogic training-data root already has '
             'the public qwen/internvl jsonl files plus extracted images/ '
-            'needed by VisuLogic-Train examples/visulogic scripts.'
+            'needed by benchmark-owned VLM runners.'
         )
     )
     parser.add_argument('--data-root', type=Path, required=True)

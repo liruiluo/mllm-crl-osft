@@ -24,22 +24,17 @@ bootstrap_vlm_suite_train_data_root = load_attr(
     'continual_reasoning_gym.integration.vlm_suite_train_data',
     'bootstrap_vlm_suite_train_data_root',
 )
-sync_vlm_suite_train_data_links = load_attr(
-    'continual_reasoning_gym.integration.vlm_suite_train_data',
-    'sync_vlm_suite_train_data_links',
-)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            'Download the official VisuLogic training jsonl/images root and '
-            'optionally link the required qwen/internvl jsonl plus images/ '
-            'into VisuLogic-Train/examples/visulogic.'
+            'Download the official VisuLogic training jsonl/images into a '
+            'benchmark-owned data root. This command intentionally does not '
+            'write into the upstream VisuLogic-Train repo.'
         )
     )
     parser.add_argument('--data-root', type=Path, required=True)
-    parser.add_argument('--vlm-root', type=Path, default=None)
     parser.add_argument(
         '--qwen-url',
         type=str,
@@ -69,16 +64,6 @@ def build_parser() -> argparse.ArgumentParser:
         action='store_true',
         help='delete images.zip after extraction',
     )
-    parser.add_argument(
-        '--link-into-vlm-root',
-        action='store_true',
-        help='symlink qwen/internvl jsonl and images/ into examples/visulogic',
-    )
-    parser.add_argument(
-        '--force-links',
-        action='store_true',
-        help='replace conflicting existing files/symlinks when linking',
-    )
     return parser
 
 
@@ -101,14 +86,6 @@ def main() -> int:
             keep_archive=not args.discard_archive,
         )
     }
-    if args.link_into_vlm_root:
-        if args.vlm_root is None:
-            parser.error('--link-into-vlm-root requires --vlm-root')
-        result['links'] = sync_vlm_suite_train_data_links(
-            vlm_root=args.vlm_root.resolve(),
-            data_root=args.data_root.resolve(),
-            force=args.force_links,
-        )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
