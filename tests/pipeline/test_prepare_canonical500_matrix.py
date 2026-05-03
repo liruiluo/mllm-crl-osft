@@ -561,6 +561,41 @@ class PrepareCanonical500MatrixTest(unittest.TestCase):
                 overrides,
             )
 
+    def test_prepare_redo_disables_actor_offload_for_task_switch_reset(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_root = Path(tmpdir) / 'results'
+            rc = self.run_main(
+                [
+                    '--output-root',
+                    str(output_root),
+                    '--label',
+                    'canonical500_redo',
+                    '--method',
+                    'redo',
+                ]
+            )
+            self.assertEqual(rc, 0)
+
+            launch_manifest = json.loads(
+                (
+                    output_root
+                    / 'redo'
+                    / 'redo_canonical500_redo'
+                    / 'manifests'
+                    / 'launch.json'
+                ).read_text(encoding='utf-8')
+            )
+            overrides = set(launch_manifest['hydra_overrides'])
+            self.assertIn(
+                'actor_rollout_ref.actor.fsdp_config.param_offload=false',
+                overrides,
+            )
+            self.assertIn(
+                'actor_rollout_ref.actor.fsdp_config.optimizer_offload=false',
+                overrides,
+            )
 
     def test_prepare_vanilla_manifest_uses_generic_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

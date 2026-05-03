@@ -3,6 +3,11 @@ from __future__ import annotations
 import contextlib
 
 try:
+    import torch
+except ModuleNotFoundError:  # pragma: no cover
+    torch = None
+
+try:
     from torch.distributed.fsdp import FullyShardedDataParallel
 except ModuleNotFoundError:  # pragma: no cover
     FullyShardedDataParallel = None
@@ -19,9 +24,12 @@ from continual_reasoning_gym.core.mechanisms.reset.redo import (
 
 try:
     from verl.single_controller.base.decorator import Dispatch, register
+    from verl.utils.device import get_device_id, get_device_name
     from verl.workers.fsdp_workers import AsyncActorRolloutRefWorker
 except ImportError:  # pragma: no cover
     Dispatch = None
+    get_device_id = None
+    get_device_name = None
     register = None
     AsyncActorRolloutRefWorker = object
 
@@ -67,11 +75,24 @@ if Dispatch is not None:
             ):
                 return contextlib.nullcontext()
             if isinstance(actor_module_fsdp, FullyShardedDataParallel):
-                return self.redo_full_param_context(actor_module_fsdp)
+                return self.redo_full_param_context(
+                    actor_module_fsdp,
+                    load_model_on_entry=True,
+                )
             return contextlib.nullcontext()
 
+        def redo_model_runtime_context(self):
+            actor_module_fsdp = getattr(self, 'actor_module_fsdp', None)
+            if (
+                actor_module_fsdp is None
+                or FullyShardedDataParallel is None
+                or not isinstance(actor_module_fsdp, FullyShardedDataParallel)
+            ):
+                return contextlib.nullcontext()
+            return self.redo_loaded_model_context(actor_module_fsdp)
+
         @contextlib.contextmanager
-        def redo_full_param_context(self, actor_module_fsdp):
+        def redo_loaded_model_context(self, actor_module_fsdp):
             load_on_entry = self.redo_fsdp_param_offload_enabled()
             if load_on_entry:
                 from verl.utils.fsdp_utils import (
@@ -81,16 +102,71 @@ if Dispatch is not None:
 
                 load_fsdp_model_to_gpu(actor_module_fsdp)
             try:
-                with FullyShardedDataParallel.summon_full_params(
-                    actor_module_fsdp,
-                    writeback=True,
-                    recurse=True,
-                    offload_to_cpu=False,
-                ):
-                    yield
+                yield
             finally:
                 if load_on_entry:
                     offload_fsdp_model_to_cpu(actor_module_fsdp)
+
+        def redo_reset_context(self, *, model_already_loaded: bool):
+            actor_module_fsdp = getattr(self, 'actor_module_fsdp', None)
+            if (
+                actor_module_fsdp is None
+                or FullyShardedDataParallel is None
+            ):
+                return contextlib.nullcontext()
+            if isinstance(actor_module_fsdp, FullyShardedDataParallel):
+                return self.redo_full_param_context(
+                    actor_module_fsdp,
+                    load_model_on_entry=not model_already_loaded,
+                )
+            return contextlib.nullcontext()
+
+        @contextlib.contextmanager
+        def redo_full_param_context(
+            self,
+            actor_module_fsdp,
+            *,
+            load_model_on_entry: bool,
+        ):
+            model_context = (
+                self.redo_loaded_model_context(actor_module_fsdp)
+                if load_model_on_entry
+                else contextlib.nullcontext()
+            )
+            try:
+                with (
+                    model_context,
+                    self.redo_optimizer_context(),
+                    FullyShardedDataParallel.summon_full_params(
+                        actor_module_fsdp,
+                        writeback=True,
+                        recurse=True,
+                        offload_to_cpu=False,
+                    ),
+                ):
+                    yield
+            finally:
+                pass
+
+        @contextlib.contextmanager
+        def redo_optimizer_context(self):
+            optimizer = getattr(self, 'actor_optimizer', None)
+            load_on_entry = (
+                optimizer is not None
+                and self.redo_fsdp_optimizer_offload_enabled()
+            )
+            if load_on_entry:
+                from verl.utils.fsdp_utils import (
+                    load_fsdp_optimizer,
+                    offload_fsdp_optimizer,
+                )
+
+                load_fsdp_optimizer(optimizer=optimizer, device_id=get_device_id())
+            try:
+                yield
+            finally:
+                if load_on_entry:
+                    offload_fsdp_optimizer(optimizer)
 
         def redo_fsdp_param_offload_enabled(self) -> bool:
             config = getattr(self, 'config', None)
@@ -113,6 +189,44 @@ if Dispatch is not None:
                 return bool(fsdp_config.get('param_offload', False))
             return bool(getattr(fsdp_config, 'param_offload', False))
 
+        def redo_fsdp_optimizer_offload_enabled(self) -> bool:
+            fsdp_config = self.redo_actor_fsdp_config()
+            if fsdp_config is None:
+                return False
+
+            if hasattr(fsdp_config, 'get'):
+                return bool(fsdp_config.get('optimizer_offload', False))
+            return bool(getattr(fsdp_config, 'optimizer_offload', False))
+
+        def redo_actor_fsdp_config(self):
+            config = getattr(self, 'config', None)
+            if config is None:
+                return None
+
+            actor_config = getattr(config, 'actor', None)
+            if actor_config is None and hasattr(config, 'get'):
+                actor_config = config.get('actor')
+            if actor_config is None:
+                return None
+
+            fsdp_config = getattr(actor_config, 'fsdp_config', None)
+            if fsdp_config is None and hasattr(actor_config, 'get'):
+                fsdp_config = actor_config.get('fsdp_config')
+            return fsdp_config
+
+        def redo_compute_device(self, actor_model):
+            if get_device_id is not None and get_device_name is not None:
+                device_name = get_device_name()
+                if device_name != 'cpu':
+                    if torch is not None:
+                        return torch.device(f'{device_name}:{get_device_id()}')
+                    return f'{device_name}:{get_device_id()}'
+
+            for parameter in actor_model.parameters():
+                if parameter.device.type != 'cpu':
+                    return parameter.device
+            return next(actor_model.parameters()).device
+
         @register(dispatch_mode=Dispatch.ONE_TO_ALL)
         def apply_redo_task_switch(
             self,
@@ -130,23 +244,26 @@ if Dispatch is not None:
                     'previous_task': previous_task,
                     'current_task': current_task,
                 }
-            targets = build_redo_target_blocks(actor_model)
-            model_inputs = extract_model_inputs(
-                batch,
-                max_examples=self.redo_config.calibration_examples,
-            )
-            device = next(actor_model.parameters()).device
-            model_inputs = move_model_inputs_to_device(
-                model_inputs,
-                device=device,
-            )
-            activations = capture_redo_scores(
-                self.redo_forward_module(),
-                targets,
-                model_inputs,
-            )
-            masks = build_redo_masks(activations, tau=self.redo_config.tau)
-            with self.redo_param_context():
+
+            with self.redo_model_runtime_context():
+                targets = build_redo_target_blocks(actor_model)
+                model_inputs = extract_model_inputs(
+                    batch,
+                    max_examples=self.redo_config.calibration_examples,
+                )
+                device = self.redo_compute_device(actor_model)
+                model_inputs = move_model_inputs_to_device(
+                    model_inputs,
+                    device=device,
+                )
+                activations = capture_redo_scores(
+                    self.redo_forward_module(),
+                    targets,
+                    model_inputs,
+                )
+                masks = build_redo_masks(activations, tau=self.redo_config.tau)
+
+            with self.redo_reset_context(model_already_loaded=False):
                 summary = apply_redo_reset_from_masks(
                     actor_model=actor_model,
                     optimizer=self.actor_optimizer,

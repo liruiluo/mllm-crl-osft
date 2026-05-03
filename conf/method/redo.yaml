@@ -1,7 +1,16 @@
 name: redo
 method_root: null
 trainer_config_name: ppo_trainer
-extra_overrides: []
+extra_overrides:
+  # ReDo mutates actor parameters and optimizer state at task switches.
+  # With actor FSDP CPU param/offload enabled, FSDP1 can leave flat params on
+  # CPU when `summon_full_params(writeback=True)` enters the reset context,
+  # causing task-switch failures like:
+  #   Expects tensor to be on the compute device cuda:0, was on cpu
+  # Keep actor params/state resident for the ReDo reset seam; this is a
+  # method-runtime requirement, not a protocol change.
+  - actor_rollout_ref.actor.fsdp_config.param_offload=false
+  - actor_rollout_ref.actor.fsdp_config.optimizer_offload=false
 redo:
   enabled: true
   tau: 0.1
